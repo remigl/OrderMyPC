@@ -1,0 +1,204 @@
+from indexer import guard, digest, stamp, Path, datetime, os, json, stat
+import uuid, re, shutil, unicodedata, errno
+MONTHS="Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre".split()
+MODES=['Simulation','Copie','Déplacement','Renommage','Quarantaine']
+DEFAULT='{type}/{annee}/{mois_numero} - {mois_nom}'
+
+def clean(value):
+    s=re.sub(r'[\x00-\x1f<>:"/\\|?*]','_',str(value)).strip().rstrip('. ')
+    if not s or s in ('.','..'): raise ValueError("Nom vide ou interdit")
+    if re.fullmatch(r'(?i)(nul|prn|con|aux|conin\$|conout\$|(?:com|lpt)[0-9¹²³])',s.split('.')[0].rstrip()): s='_'+s
+    return s[:180].rstrip('. ')
+
+def match_rule(r,rule):
+    checks=[]
+    for field,op,value in rule['conditions']:
+        actual=json.loads(r['extra']).get('text','') if field=='text' else r[field]
+        if op=='contient': checks.append(str(value).casefold() in str(actual).casefold())
+        elif op=='=': checks.append(str(actual).casefold()==str(value).casefold())
+        elif op=='>': checks.append(float(actual)>float(value))
+        else: raise ValueError("Opérateur inconnu")
+    return bool(checks) and (all if rule.get('mode','ET')=='ET' else any)(checks)
+
+def render(r,i,opt):
+    p=Path(r['path'])
+    m=json.loads(r['extra'])
+    y,mo,d=r['date'].split('-')
+    values=dict(type=r['kind'],categorie=m.get('categorie') or r['kind'],annee=y,mois=mo,
+        mois_nom=MONTHS[int(mo)-1],mois_numero=mo,jour=d,date=r['date'],nom_original=p.stem,
+        compteur=f'{i:03d}',extension=p.suffix[1:],heure=datetime.fromtimestamp(r['mtime']/1e9).strftime('%H-%M'))
+    for key in ('emetteur','objet','reference','sous_categorie','artiste','album','type_document'):
+        values[key]=m.get(key) or 'À vérifier'
+    def expand(s):
+        return clean(re.sub(r'\{(\w+)\}',lambda x: str(values[x[1]]),s))
+    template=opt.get('tree',DEFAULT)
+    for rule in opt.get('rules',[]):
+        if rule.get('active',True) and match_rule(r,rule):
+            template=rule['target']
+            break
+    if ':' in template or '\\' in template: raise ValueError('Utilisez des dossiers relatifs séparés par /')
+    folder=Path(*(expand(s) for s in template.split('/'))) if template else Path()
+    if opt.get('keep'): folder/=p.parent.relative_to(r['root'])
+    pattern=opt.get('name','{nom_original}').removesuffix('.{extension}')
+    name=expand(pattern)
+    if opt.get('find'):
+        name=(re.sub if opt.get('regex') else lambda a,b,c:c.replace(a,b))(opt['find'],opt.get('replace',''),name)
+    if opt.get('accents'): name=''.join(c for c in unicodedata.normalize('NFD',name) if not unicodedata.combining(c))
+    if opt.get('lower'): name=name.lower()
+    name=opt.get('prefix','')+name+opt.get('suffix','')
+    if opt.get('spaces'): name=re.sub(r'\s+',opt['spaces'],name)
+    return folder,clean(name[:opt.get('length',180)])+p.suffix
+
+def plan(rows,target,opt,ctl=None):
+    mode=opt['mode']
+    if mode not in MODES: raise ValueError("Mode inconnu")
+    if mode!='Renommage':
+        if not target or not Path(target).is_dir(): raise ValueError("Choisissez une destination existante")
+        base=guard(target)
+    result=[]
+    taken=set()
+    checked=set()
+    for i,r in enumerate(rows,1):
+        if ctl: ctl.check()
+        p=Path(r['path'])
+        if p.parent not in checked:
+            guard(p.parent)
+            checked.add(p.parent)
+        guard(p,False)
+        if r['links']!=1: raise ValueError("Lien physique exclu • "+str(p))
+        if mode=='Quarantaine' and (not r['dup'] or opt['keepers'].get(r['sha'])==str(p)): continue
+        tree,name=render(r,i,opt) if mode!='Quarantaine' else (Path(),p.name)
+        parent=p.parent if mode=='Renommage' else base
+        keeper=None
+        if mode=='Quarantaine':
+            keeper=opt['keepers'][r['sha']]
+            tree,name=Path('Quarantaine SmartSorter'),p.name
+        elif mode=='Renommage': tree=Path()
+        dest=parent/tree/name
+        if not dest.is_relative_to(parent): raise ValueError("Sortie du dossier cible")
+        if dest==p: continue
+        if dest.parent not in checked:
+            guard(dest.parent)
+            checked.add(dest.parent)
+        original=dest
+        n=1
+        while dest in taken or os.path.lexists(dest):
+            n+=1
+            dest=original.with_name(f'{original.stem} ({n}){original.suffix}')
+        taken.add(dest)
+        result.append(dict(src=str(p),dst=str(dest),mode=mode,stamp=r['stamp'],keeper=keeper,
+            sha=r['sha'],size=r['size'],conflict=n>1,base=str(parent)))
+    return result
+
+def equal(a,b):
+    with open(a,'rb') as f,open(b,'rb') as g:
+        while True:
+            x=f.read(1048576)
+            if x!=g.read(1048576): return False
+            if not x: return True
+
+def check_file(p,sig=None,h=None):
+    s=guard(p).lstat()
+    if s.st_nlink!=1 or not stat.S_ISREG(s.st_mode) or (sig and stamp(s)!=sig) or (h and digest(p)!=h):
+        raise ValueError('Fichier modifié ou lié • '+str(p))
+    return stamp(s)
+
+def rename(a,b):
+    if os.name=='nt': os.rename(a,b)
+    else:
+        os.link(a,b,follow_symlinks=False)
+        os.unlink(a)
+
+def transfer(a,b,h,sig,copy=False):
+    if os.path.lexists(b): raise FileExistsError(str(b))
+    guard(b.parent)
+    b.parent.mkdir(parents=True,exist_ok=True)
+    guard(b.parent)
+    check_file(a,sig)
+    if not copy:
+        try: return rename(a,b)
+        except OSError as e:
+            if e.errno!=errno.EXDEV and getattr(e,'winerror',0)!=17: raise
+    if shutil.disk_usage(b.parent).free<a.stat().st_size: raise ValueError("Espace disque insuffisant")
+    tmp=b.with_name('.'+uuid.uuid4().hex+'.part')
+    with a.open('rb') as src,tmp.open('xb') as dst:
+        shutil.copyfileobj(src,dst,1024*1024)
+        dst.flush()
+        os.fsync(dst.fileno())
+    shutil.copystat(a,tmp)
+    if digest(tmp)!=h or not equal(a,tmp): raise ValueError("Copie non conforme")
+    check_file(a,sig)
+    rename(tmp,b)
+    if not copy:
+        check_file(b,h=h)
+        check_file(a,sig,h)
+        a.unlink()
+
+def execute(c,items,ctl):
+    session=uuid.uuid4().hex
+    errors=[]
+    reserved={Path(t['keeper']) for t in items if t['keeper']}
+    for i,t in enumerate(items,1):
+        ctl.check()
+        action=t['mode']
+        if action not in MODES[1:]: raise ValueError('Simulation sans écriture')
+        a,b=Path(t['src']),Path(t['dst'])
+        if (action=='Renommage' and a.parent!=b.parent) or a in reserved or not b.is_relative_to(t['base']) or '..' in b.parts: raise ValueError('Plan invalide')
+        key=c.execute("INSERT INTO log VALUES(NULL,?,?,?,?,?,?,?,?)",(session,datetime.now().isoformat(timespec='seconds'),action,str(a),str(b),'','En cours','')).lastrowid
+        c.commit()
+        try:
+            sig=check_file(a,t['stamp'])
+            h=digest(a,check=ctl.check)
+            if t['sha'] and h!=t['sha']: raise ValueError('Empreinte modifiée')
+            c.execute("UPDATE log SET sha=? WHERE id=?",(h,key))
+            c.commit()
+            if action=='Quarantaine':
+                k=Path(t['keeper'])
+                check_file(k,h=h)
+                if k==a or not equal(k,a): raise ValueError('Original non confirmé')
+            transfer(a,b,h,sig,action=='Copie')
+            c.execute("UPDATE log SET state='Réussi' WHERE id=?",(key,))
+            if action!='Copie':
+                c.execute("DELETE FROM files WHERE path=?",(str(a),))
+                c.execute("UPDATE files SET dup=0 WHERE sha=? AND (SELECT count(*) FROM files WHERE sha=?)<2",(h,h))
+        except Exception as e:
+            errors.append(f"{a} • {e}")
+            c.execute("UPDATE log SET state='Échec',error=? WHERE id=?",(str(e),key))
+        c.commit()
+        ctl.report(action,i)
+    return errors
+
+def undo(c,key):
+    r=c.execute("SELECT * FROM log WHERE id=? AND state='Réussi'",(key,)).fetchone()
+    if not r: raise ValueError("Opération non annulable")
+    a,b=Path(r['dst']),Path(r['src'])
+    h=r['sha']
+    sig=check_file(a,h=h)
+    if r['action']=='Copie':
+        check_file(b,h=h)
+        if not equal(a,b): raise ValueError('Source différente')
+        check_file(a,sig)
+        a.unlink()
+    else: transfer(a,b,h,sig)
+    c.execute("UPDATE log SET state='Annulé' WHERE id=?",(key,))
+    c.commit()
+
+def recover(c,ctl):
+    """Résoudre les entrées interrompues à partir de l'état observé, sans déplacer de fichier."""
+    messages=[]
+    for r in list(c.execute("SELECT * FROM log WHERE state='En cours'")):
+        ctl.check()
+        a,b=Path(r['src']),Path(r['dst'])
+        h=r['sha']
+        try:
+            if not h: raise ValueError('Interrompu avant vérification')
+            if r['action']=='Copie':
+                raise ValueError('Copie interrompue • vérification manuelle indispensable')
+            if os.path.lexists(a): raise ValueError('Source encore présente • vérifier les deux chemins')
+            check_file(b,h=h)
+            c.execute("UPDATE log SET state='Réussi',error='Retrouvé par empreinte' WHERE id=?",(r['id'],))
+        except (ValueError,OSError) as exc:
+            messages.append(str(exc))
+            c.execute("UPDATE log SET state='À vérifier',error=? WHERE id=?",(str(exc),r['id']))
+        c.commit()
+    return messages

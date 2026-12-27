@@ -1,0 +1,57 @@
+# Utiliser SmartSorter
+
+## 1. Inventorier
+
+Ouvrir Nouvelle analyse avec Ctrl+N, ajouter des dossiers ou les déposer dans la fenêtre. Un lecteur monté est un dossier sélectionnable. Le mode expert accepte les extensions sans point, séparées par des virgules, les noms de dossiers à exclure, des tailles en octets et des dates AAAA-MM-JJ. Les filtres de dates portent sur la modification. Les profils économique, équilibré et maximal utilisent respectivement 1, 2 et 4 fils de calcul pour les empreintes.
+
+L’analyse lit les fichiers. Elle écrit son index séparément et ne lance aucun document. Le système peut actualiser le dernier accès. Les liens, jonctions, fichiers hors ligne et certains dossiers sensibles ou de projets sont ignorés. Ces protections par noms et marqueurs ne reconnaissent pas tous les projets. Limiter la sélection à des documents indépendants. Les fichiers d’une application portable peuvent dépendre les uns des autres.
+
+Pause et Arrêter agissent entre les étapes. Un extracteur déjà lancé peut terminer avant l’arrêt. À la réouverture, l’inventaire validé reste disponible. Relancer l’analyse pour actualiser les résultats. Un arrêt pendant le calcul des doublons peut laisser les groupes incomplets. Refaire une analyse avant toute décision.
+
+## 2. Explorer et choisir
+
+Cliquer sur un rectangle ou double-cliquer sur un groupe du tableau de bord. Le classement des dossiers additionne les fichiers directement contenus. Les dossiers vides se consultent séparément. Ctrl+F ouvre la recherche. Combiner catégorie, mois et texte, puis appuyer sur Entrée. Les pages affichent 200 lignes. Cliquer sur un en-tête de séparation et le faire glisser pour modifier la largeur.
+
+Sélectionner des lignes avec Ctrl ou Maj puis utiliser Ajouter la sélection. Tous les résultats inclut les autres pages filtrées. Vider efface toute la sélection. Le clic droit permet notamment de copier le chemin, de retirer des lignes ou de préparer une analyse IA. Les exports contiennent des chemins et éventuellement du texte confidentiel. Choisir un nouveau nom.
+
+Dans Doublons, chaque ligne appartient à un groupe confirmé par SHA-256. Le nombre « En double » inclut les originaux. Le gain potentiel les exclut. Choisir par clic droit un exemplaire à conserver ou utiliser une règle de conservation. Une seule copie sélectionnée peut ne produire aucune proposition si elle est l’original préféré. La quarantaine déplace les copies dans « Quarantaine SmartSorter » sous la cible choisie. Elle ne libère pas d’espace sur le même disque. Il n’existe pas de purge automatique.
+
+Fichiers similaires utilise des indices visuels, textuels ou multimédias. Un score élevé ne garantit pas l’identité. Le module Nettoyage signale notamment les fichiers vides, installateurs, gros fichiers et fichiers anciens. Examiner chaque cas.
+
+## 3. Prévisualiser
+
+Organiser ouvre les options. Choisir une cible existante en dehors des sources, par exemple un dossier vide. Le mode Simulation ne permet aucune écriture. En mode Copie ou Déplacement, le modèle de nom est également appliqué. Renommage conserve le dossier. Utiliser / entre les niveaux et laisser le champ Dossiers vide pour une cible à plat.
+
+Variables disponibles dans les modèles
+
+```
+{type} {categorie} {sous_categorie} {annee} {mois} {mois_nom}
+{mois_numero} {jour} {date} {heure} {emetteur} {artiste} {album}
+{extension} {nom_original} {compteur} {objet} {reference} {type_document}
+```
+
+L’extension est conservée. Les valeurs manquantes de certaines variables deviennent « À vérifier ». La source de la date apparaît dans l’explorateur. Vérifier les dates extraites, car la première date lisible n’est pas toujours la date d’émission.
+
+Exemple de règle dans Règles personnalisées
+
+```json
+[{"active":true,"mode":"ET","conditions":[["ext","=","pdf"],["text","contient","EDF"],["text","contient","Facture"]],"target":"Administratif/Factures/EDF/{annee}"}]
+```
+
+Le bouton Ajouter crée une règle simple. Pour réordonner ou combiner, modifier la liste JSON. Les champs proposés incluent size en octets. La première règle applicable gagne. Recalculer l’aperçu à chaque modification. Double-cliquer sur une proposition pour en modifier le nom, sauf en quarantaine. Retirer les opérations indésirables, vérifier les chemins complets puis confirmer. Les conflits détectés sont suffixés. Une nouvelle collision bloque l’écriture.
+
+## 4. Restaurer
+
+Ctrl+H ouvre l’historique. Sélectionner des lignes, puis annuler ces lignes ou leur session. Quarantaine ne présente que les opérations encore restaurables. Un original réapparu bloque la restauration. Annuler une copie retire la copie après contrôle des deux versions. Les répertoires créés restent en place. Réanalyser ensuite.
+
+Après un plantage, utiliser Vérifier les interruptions. L’application compare les empreintes des déplacements interrompus. Vérifier manuellement les autres cas et les éventuels fichiers .part. Ne pas supprimer de fichier tant que son original n’a pas été confirmé. Ne pas utiliser deux instances simultanées ni modifier les dossiers pendant une opération.
+
+## Options, données et désinstallation
+
+Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
+
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.1.0. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+
+## Extracteurs facultatifs
+
+Le texte UTF-8 et les formats Office XML sont lus directement. Pour les PDF, rendre pdftotext disponible dans PATH ou utiliser celui de Calibre installé dans son répertoire Windows standard. Les scans demandent aussi pdftoppm et Tesseract avec fra et eng. Pour les anciens DOC, XLS et PPT, utiliser antiword, xls2csv et catppt. Les métadonnées et échantillons multimédias demandent ffprobe et ffmpeg. Utiliser des outils de confiance à jour. Un échec est signalé, sans exécuter de macro. Les limites de temps et de lecture ne remplacent pas une isolation des décodeurs. Éviter les documents suspects.

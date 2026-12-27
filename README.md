@@ -1,0 +1,38 @@
+# SmartSorter · OrderMyPC
+
+Version 0.1.0 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+
+## Démarrage
+
+- Version portable — décompresser entièrement SmartSorter-Portable.zip dans un nouveau dossier accessible en écriture. Lancer SmartSorter.exe. Conserver le sous-dossier runtime.
+- Installation — lancer SmartSorter-Setup.exe puis utiliser SmartSorter dans le menu Démarrer. Les exécutables locaux ne sont pas signés.
+- Sources — avec CPython 3.13 x64, exécuter les commandes suivantes à la racine du dépôt.
+
+```powershell
+python -m pip install -r requirements.txt
+python app.py
+```
+
+## Essai sans risque
+
+Lancer `python demo.py` pour fabriquer dans le dossier parent du dépôt un petit jeu de fichiers artificiels. Sélectionner uniquement le dossier « À trier » qui vient d’être créé. Choisir « Résultat » comme cible de la simulation. Les emplacements de test doivent être hors d’un projet ou d’un répertoire protégé.
+
+## Vérification et compilation
+
+```powershell
+python -m unittest -v
+python build.py
+python benchmark.py 10000
+```
+
+La compilation utilise CPython 3.13 x64, Qt 5 via PyQt5, Pillow et le compilateur C# du .NET Framework 4.x de Windows. Le script construit deux lanceurs et rassemble un environnement Python autonome. Les deux sorties de dist sont contrôlées par démarrage hors écran. Le test de l’installateur utilise un dossier temporaire, sans créer de raccourci. Les binaires ne sont pas versionnés.
+
+## Documentation
+
+- [Guide d’utilisation et précautions](UTILISATION.md)
+- [Confidentialité et IA](IA.md)
+- [Architecture et choix techniques](ARCHITECTURE.md)
+- [État des phases et limites connues](ROADMAP.md)
+- [Évolutions](CHANGELOG.md)
+
+Le moteur reste en phase de validation. Sur des données importantes, conserver une sauvegarde indépendante et commencer par une copie. Les modules externes d’extraction sont facultatifs. Les licences de Python, Qt, PyQt5 et Pillow s’appliquent séparément à leurs composants. Vérifier les conditions de redistribution, notamment celles de PyQt5, avant diffusion des binaires.

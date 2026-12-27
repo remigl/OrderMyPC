@@ -1,0 +1,29 @@
+# Architecture de SmartSorter
+
+## Choix
+
+Ce dépôt initialement vide cible Windows x64. L’environnement de développement disposait de CPython 3.13, PyQt5, Pillow, SQLite et du compilateur .NET Framework. Le cache Rust était absent et l’accès réseau du compilateur indisponible. Ce choix permet de livrer une interface de bureau et des exécutables testables hors ligne. Il n’implémente pas la pile Rust, Tauri et React proposée. Le moteur s’appuie sur pathlib et des adaptateurs externes. Le lanceur, l’installation et les contrôles d’attributs sont spécifiques à Windows.
+
+## Modules
+
+| Fichier | Responsabilité |
+| --- | --- |
+| app.py | Navigation Qt, filtres SQL paramétrés, sélection, plans, réglages, minuteur et tâches de fond |
+| treemap.py | Découpage récursif proportionnel au volume, clic et infobulles |
+| indexer.py | Parcours itératif multi-racines, filtrage, index SQLite, empreintes et groupes |
+| documents.py | Signature de format, métadonnées, lecture bornée, OCR optionnel, analyse sans IA |
+| operations.py | Modèles, règles, validation, conflits, transferts, journal, récupération et opérations inverses |
+| intelligence.py | Classification HTTP explicite, schéma, masquage, comparaison perceptuelle |
+| Launcher.cs et build.py | Paquet autonome et installation par utilisateur |
+
+## Index et exécution
+
+Chaque tâche crée sa connexion SQLite. Le mode WAL permet la consultation du dernier état validé. La table files représente le dernier inventaire, folders les dossiers visités, log le journal et ai les propositions. L’index réutilise les métadonnées si la configuration d’extraction et la signature système concordent. La signature associe volume, identifiant, taille, dates système et nombre de liens. Une modification qui conserve tous ces indicateurs peut tromper le cache. Relancer sur des fichiers stables.
+
+Les fichiers de même taille passent par un échantillonnage au début, au milieu et à la fin. Les textes de 4 096 octets au plus fournissent déjà leur échantillon lors de l’extraction. Le calcul complet SHA-256 lit des blocs de 1 Mio pour les candidats restants. La quarantaine relit les deux empreintes et compare tous les octets. Les liens physiques multiples sont exclus. Les chiffres indiquent des octets logiques, sans tenir compte de la compression ni des blocs partagés.
+
+Les opérations partent d’une liste explicite. Les conflits reçoivent un suffixe en simulation. Un conflit ultérieur bloque l’opération. Le journal enregistre la tentative avant le transfert, puis son résultat. Un transfert intervolume utilise un fichier provisoire exclusif, une synchronisation, une comparaison et une publication sans remplacement avant le retrait de la source. Une opération échouée peut laisser une copie ou un fichier .part. L’utilisateur doit examiner ces cas. Un lot n’est pas atomique. La restauration procède en sens inverse et refuse les données modifiées.
+
+## Limites techniques
+
+L’interface charge 200 lignes par page. Les ensembles de sélection, les plans et les images de similarité restent en mémoire. La recherche de similarité compare un voisinage limité. Les photos utilisent un dHash, les documents un extrait, le son une enveloppe d’énergie et la vidéo des miniatures. Les résultats restent indicatifs. La résolution des chemins et la copie ne constituent pas une défense contre un autre processus hostile modifiant les chemins en parallèle. Les flux NTFS annexes, listes de contrôle d’accès et attributs spéciaux ne sont pas garantis entre volumes. Éviter les sources chiffrées ou gérées par un logiciel tiers.
