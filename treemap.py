@@ -43,7 +43,11 @@ class Treemap(QWidget):
                 b.setTop(a.bottom()+1)
             draw(items[:cut],a)
             draw(items[cut:],b)
-        draw([(i,r[2]) for i,r in enumerate(self.data) if r[2]],self.rect())
+        try:
+            draw([(i,r[2]) for i,r in enumerate(self.data) if r[2]],self.rect())
+        finally:
+            painter.end()
+            del draw
     def mouseMoveEvent(self,e):
         for i,box in self.boxes:
             if box.contains(e.pos()):

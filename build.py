@@ -32,7 +32,7 @@ for package in ('PyQt5','PyQt5-Qt5','PyQt5-sip','Pillow'):
     d=md.distribution(package)
     for f in d.files:
         if 'license' in str(f).lower() or 'copying' in str(f).lower(): copy(d.locate_file(f),stage/'licenses'/package/f.name)
-bundle(root,stage,'app.py treemap.py documents.py operations.py indexer.py intelligence.py *.md requirements.txt Launcher.cs build.py demo.py benchmark.py test*.py')
+bundle(root,stage,'app.py ensembles.py treemap.py documents.py operations.py indexer.py intelligence.py *.md requirements.txt Launcher.cs build.py demo.py benchmark.py test*.py')
 (stage/'smartportable.flag').touch()
 compiler=Path(os.environ['WINDIR'])/'Microsoft.NET'/'Framework64'/'v4.0.30319'/'csc.exe'
 def compile_exe(path,*args):

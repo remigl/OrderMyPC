@@ -132,12 +132,19 @@ def classify(c,cfg,text):
     return result
 
 def batch(c,ctl,cfg,paths):
-    cfg=verified(cfg)
+    checked=False
     results={}
     for i,path in enumerate(paths,1):
         ctl.check()
         row=c.execute('SELECT * FROM files WHERE path=?',(path,)).fetchone()
         if row is None: raise ValueError('Inventaire modifié, relancez votre sélection.')
+        group=json.loads(row['extra']).get('ensemble')
+        if group:
+            results[path]=dict(ensemble=True,categorie=group['categorie'],indices=group['indice'],stamp=row['stamp'])
+            continue
+        if not checked:
+            cfg=verified(cfg)
+            checked=True
         try:
             result=classify(c,cfg,evidence(row,cfg['text']))
             year,source=filing_year(row)

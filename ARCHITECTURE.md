@@ -1,5 +1,9 @@
 # Architecture de SmartSorter
 
+## Unité de rangement
+
+ensembles.py cherche des couples de noms complémentaires, des volumes et des références locales dans les 128 premiers Kio de certains fichiers textuels, indépendamment de l’extraction documentaire. Le scan transmet le groupe aux descendants. Le plan compare la sélection et les empreintes de l’index à l’arborescence réelle. Le journal conserve une action par ensemble et une empreinte SHA-256 du contenu et des chemins relatifs. Sous Windows, le renommage du dossier final refuse une cible existante. Une copie passe par un dossier temporaire vérifié. L’annulation refuse une arborescence modifiée.
+
 ## Choix
 
 Ce dépôt initialement vide cible Windows x64. L’environnement de développement disposait de CPython 3.13, PyQt5, Pillow, SQLite et du compilateur .NET Framework. Le cache Rust était absent et l’accès réseau du compilateur indisponible. Ce choix permet de livrer une interface de bureau et des exécutables testables hors ligne. Il n’implémente pas la pile Rust, Tauri et React proposée. Le moteur s’appuie sur pathlib et des adaptateurs externes. Le lanceur, l’installation et les contrôles d’attributs sont spécifiques à Windows.

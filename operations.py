@@ -1,4 +1,5 @@
 from indexer import guard, digest, stamp, Path, datetime, os, json, stat
+from ensembles import group_of,folder_plan,transfer_folder,undo_folder,fingerprint
 import uuid, re, shutil, unicodedata, errno
 MONTHS="Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre".split()
 MODES=['Simulation','Copie','Déplacement','Renommage','Quarantaine']
@@ -64,7 +65,17 @@ def plan(rows,target,opt,ctl=None):
     result=[]
     taken=set()
     checked=set()
-    for i,r in enumerate(rows,1):
+    grouped={}
+    loose=[]
+    for r in rows:
+        meta=group_of(r)
+        if meta: grouped.setdefault(Path(meta['dossier']),[]).append(r)
+        else: loose.append(r)
+    for folder,members in grouped.items():
+        item=folder_plan(folder,members,base if mode!='Renommage' else folder.parent,mode,taken,ctl)
+        if item: result.append(item)
+    protected_targets=[Path(item['dst']) for item in result]
+    for i,r in enumerate(loose,1):
         if ctl: ctl.check()
         p=Path(r['path'])
         if p.parent not in checked:
@@ -88,6 +99,10 @@ def plan(rows,target,opt,ctl=None):
             checked.add(dest.parent)
         original=dest
         n=1
+        if any(dest.is_relative_to(d) or d.is_relative_to(dest) for d in grouped):
+            raise ValueError('Impossible de modifier un ensemble protégé avec un fichier isolé.')
+        if any(dest.is_relative_to(t) or t.is_relative_to(dest) for t in protected_targets):
+            raise ValueError('La cible empiète sur un ensemble protégé.')
         while dest in taken or os.path.lexists(dest):
             n+=1
             dest=original.with_name(f'{original.stem} ({n}){original.suffix}')
@@ -150,9 +165,16 @@ def execute(c,items,ctl):
         if action not in MODES[1:]: raise ValueError('Simulation sans écriture')
         a,b=Path(t['src']),Path(t['dst'])
         if (action=='Renommage' and a.parent!=b.parent) or a in reserved or not b.is_relative_to(t['base']) or '..' in b.parts: raise ValueError('Plan invalide')
-        key=c.execute("INSERT INTO log VALUES(NULL,?,?,?,?,?,?,?,?)",(session,datetime.now().isoformat(timespec='seconds'),action,str(a),str(b),'','En cours','')).lastrowid
+        label=action+' ensemble' if 'ensemble' in t else action
+        key=c.execute("INSERT INTO log VALUES(NULL,?,?,?,?,?,?,?,?)",(session,datetime.now().isoformat(timespec='seconds'),label,str(a),str(b),'','En cours','')).lastrowid
         c.commit()
         try:
+            if 'ensemble' in t:
+                transfer_folder(c,key,t,ctl)
+                c.execute("UPDATE log SET state='Réussi' WHERE id=?",(key,))
+                c.commit()
+                ctl.report(label,i)
+                continue
             sig=check_file(a,t['stamp'])
             h=digest(a,check=ctl.check)
             if t['sha'] and h!=t['sha']: raise ValueError('Empreinte modifiée')
@@ -179,6 +201,11 @@ def undo(c,key):
     if not r: raise ValueError("Opération non annulable")
     a,b=Path(r['dst']),Path(r['src'])
     h=r['sha']
+    if r['action'].endswith(' ensemble'):
+        undo_folder(r)
+        c.execute("UPDATE log SET state='Annulé' WHERE id=?",(key,))
+        c.commit()
+        return
     sig=check_file(a,h=h)
     if r['action']=='Copie':
         check_file(b,h=h)
@@ -198,10 +225,12 @@ def recover(c,ctl):
         h=r['sha']
         try:
             if not h: raise ValueError('Interrompu avant vérification')
-            if r['action']=='Copie':
+            if r['action'] in ('Copie','Copie ensemble'):
                 raise ValueError('Copie interrompue • vérification manuelle indispensable')
             if os.path.lexists(a): raise ValueError('Source encore présente • vérifier les deux chemins')
-            check_file(b,h=h)
+            if r['action']=='Déplacement ensemble':
+                if fingerprint(b)!=h: raise ValueError('Ensemble modifié')
+            else: check_file(b,h=h)
             c.execute("UPDATE log SET state='Réussi',error='Retrouvé par empreinte' WHERE id=?",(r['id'],))
         except (ValueError,OSError) as exc:
             messages.append(str(exc))

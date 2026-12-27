@@ -10,6 +10,11 @@ class Interface(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app=QApplication.instance() or QApplication([])
+    def tearDown(self):
+        import gc
+        gc.collect()
+        QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+        self.app.processEvents()
     def test_journey(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
             p=Path(t)
@@ -185,3 +190,47 @@ class Interface(unittest.TestCase):
             req=opener.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url,'http://127.0.0.1:11434/api/pull')
             self.assertEqual(json.loads(req.data),{'model':'ministral-3:8b','stream':True})
+    def test_group_ui(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
+            p=Path(t)
+            src=p/'dossier'
+            src.mkdir()
+            (src/'film.mkv').touch()
+            (src/'film.fr.srt').touch()
+            (src/'sous-dossier').mkdir()
+            (src/'sous-dossier'/'a.txt').write_text('test')
+            dest=p/'cible'
+            dest.mkdir()
+            w=Window(p/'prefs')
+            errors=[]
+            w.info=errors.append
+            w.confirm=lambda _:True
+            def wait():
+                limit=time.monotonic()+15
+                while w.job and time.monotonic()<limit:
+                    self.app.processEvents()
+                    time.sleep(.01)
+                self.assertIsNone(w.job)
+                self.assertFalse(errors,errors)
+            try:
+                w.show()
+                w.addRoot(str(src))
+                w.analyze()
+                wait()
+                self.assertIn("Dossier lié",w.details.toPlainText())
+                with patch('app.QInputDialog') as dialog:
+                    dialog.getText.return_value=('Films',True)
+                    w.wholeFolder()
+                self.assertEqual(len(w.marked),3)
+                w.dest.setText(str(dest))
+                w.calculate()
+                wait()
+                self.assertEqual(w.planTable.rowCount(),1)
+                self.assertEqual(w.planTable.item(0,1).text(),'Dossier × 3')
+                self.assertEqual(Path(w.items[0]['dst']),dest/'Films'/'dossier')
+                self.assertEqual(list(dest.iterdir()),[])
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()

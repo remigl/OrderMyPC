@@ -1,5 +1,9 @@
 # SmartSorter • Plan de développement
 
+## Version 0.2.1
+
+Protection par dossier, sélection manuelle et simulation groupée. Cas synthétiques couverts avec dépendances, sélection incomplète, collisions et annulation. Prochaine étape envisagée pour les dossiers mixtes, isoler plusieurs ensembles indépendants après validation de leurs limites par l’utilisateur.
+
 Chaque étape inclut une vérification sur un répertoire synthétique isolé.
 
 1. Fondations — parcourir plusieurs racines sans suivre les liens, indexer dans SQLite, filtrer et paginer dans Qt. Tester exclusions, pause, arrêt et relecture.

@@ -3,6 +3,7 @@ import hashlib, os, stat, json, sqlite3, time, threading
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from documents import inspect_file
+from ensembles import detect
 
 GROUPS = dict(zip("Images|Photographies RAW|Vidéos|Musiques|Documents PDF|Documents texte|Tableurs|Présentations|Archives|Logiciels|Développement|Création graphique|Modélisation 3D|Livres numériques|Messagerie|Polices".split("|"),
 """jpg jpeg png gif webp heic tiff tif bmp avif
@@ -122,14 +123,17 @@ def scan(db,roots,opt,ctl):
         p=guard(Path(root).absolute(),True)
         if any(x.lower()=='quarantaine smartsorter' for x in p.parts): raise ValueError('Quarantaine protégée')
         if not p.is_dir(): raise ValueError("Dossier inaccessible")
-        todo.append((p,p))
+        if opt.get('structure')==1 and (p==p.parent or p==Path.home()):
+            raise ValueError('Impossible de déplacer un profil ou un lecteur entier. Choisissez ses sous-dossiers.')
+        todo.append((p,p,None))
     if not todo: raise ValueError("Ajoutez un dossier")
+    todo.sort(key=lambda t:len(t[0].parts),reverse=True)
     c=connect(db)
     c.execute("CREATE TEMP TABLE found(path TEXT PRIMARY KEY)")
     c.execute("DELETE FROM folders")
     try:
         while todo:
-            folder,root=todo.pop()
+            folder,root,group=todo.pop()
             ctl.check()
             if folder in seen: continue
             seen.add(folder)
@@ -139,6 +143,12 @@ def scan(db,roots,opt,ctl):
                 if folder!=Path.home() and protected(e.name for e in entries):
                     errors.append("Projet protégé • "+str(folder))
                     continue
+                if not group:
+                    mode=opt.get('structure',0)
+                    forced=(mode==1 and folder==root) or (mode==2 and folder.parent==root)
+                    group=detect(folder,entries)
+                    if forced and not group:
+                        group=dict(dossier=str(folder),categorie='Ensembles',indice='Structure conservée sur demande')
                 c.execute("INSERT INTO folders VALUES(?,?)",(str(folder),not entries))
             except OSError as e:
                 errors.append(str(e))
@@ -151,7 +161,7 @@ def scan(db,roots,opt,ctl):
                     s=p.lstat()
                     if unsafe(s) or (not opt.get('hidden') and (p.name.startswith('.') or getattr(s,'st_file_attributes',0)&2)): continue
                     if stat.S_ISDIR(s.st_mode):
-                        if opt.get('recursive',True): todo.append((p,root))
+                        if opt.get('recursive',True): todo.append((p,root,group))
                         continue
                     if not stat.S_ISREG(s.st_mode): continue
                     ext=p.suffix[1:].lower()
@@ -164,6 +174,8 @@ def scan(db,roots,opt,ctl):
                     old=c.execute("SELECT * FROM files WHERE path=? AND stamp=?",(path,sig)).fetchone()
                     meta=json.loads(old['extra']) if old and 'création' in json.loads(old['extra']) and json.loads(old['extra']).get('options')==opt.get('extract',{}) else inspect_file(p,opt.get('extract',{}))
                     meta['création']=datetime.fromtimestamp(getattr(s,'st_birthtime',s.st_ctime)).isoformat(timespec='seconds')
+                    meta.pop('ensemble',None)
+                    if group: meta['ensemble']=group
                     sample=meta.pop('_sample',None) or (old and old['sample'])
                     kind=types.get(meta.get('format',ext),types.get(ext,'Autres'))
                     date=meta.get('date',dt)
@@ -173,6 +185,7 @@ def scan(db,roots,opt,ctl):
                         source='Création'
                     elif opt.get('date')=='Modification': date,source=dt,'Modification'
                     status='Lien physique' if s.st_nlink>1 else meta.get('warning','') or ('Vide' if not s.st_size else 'Indexé')
+                    if group: status='Dossier lié' if status=='Indexé' else 'Dossier lié • '+status
                     c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (path,str(root),p.name,ext,kind,s.st_size,s.st_mtime_ns,sig,date,source,json.dumps(meta,ensure_ascii=False),status,
                         sample,old and old['sha'],0,s.st_nlink,''))
@@ -180,6 +193,7 @@ def scan(db,roots,opt,ctl):
                     count+=1
                     if count%100==0: ctl.report('Inventaire',count)
                 except (OSError,ValueError,OverflowError) as e: errors.append(str(e))
+        c.execute('PRAGMA user_version=1')
         c.execute('DELETE FROM files WHERE path NOT IN (SELECT path FROM found)')
         ctl.check()
         c.commit()

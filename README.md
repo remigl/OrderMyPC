@@ -1,6 +1,8 @@
 # SmartSorter · OrderMyPC
 
-Version 0.2.0 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+Version 0.2.1 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+
+**Après mise à jour**, relancez une analyse récursive. Les fichiers liés restent dans leur dossier avec leurs ressources. Dans l’Explorateur, « Dossier entier » permet aussi de conserver un ensemble choisi manuellement. Voir [le guide](UTILISATION.md).
 
 ## Tri par IA locale
 

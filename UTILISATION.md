@@ -1,5 +1,14 @@
 # Utiliser SmartSorter
 
+## Garder des fichiers ensemble
+
+1. Relancez une analyse sans filtre, sous-dossiers compris. Dans « Structure », laissez la détection automatique ou choisissez de conserver chaque source entière ou chaque sous-dossier direct. Pour des dossiers frères qui dépendent les uns des autres, prenez le parent commun comme source entière.
+2. L’Explorateur affiche toujours les fichiers séparément. Consultez le détail pour voir la raison du regroupement. Sélectionnez un fichier, cliquez sur « Dossier entier », choisissez si nécessaire le dossier et indiquez la catégorie. La confirmation remplace la sélection par tous les fichiers indexés de cet ensemble.
+3. Vérifiez la simulation. Une seule ligne « Dossier × N » doit apparaître pour cet ensemble. Double-cliquez pour contrôler son contenu. Les noms et les chemins internes restent inchangés. En cas de conflit, seul le dossier extérieur reçoit un suffixe.
+4. Si un élément manque, relancez une analyse complète en incluant les fichiers cachés. Les liens et les éléments protégés peuvent empêcher le transfert. Fermez les applications qui utilisent le dossier. Pour changer de disque, choisissez Copie. Le déplacement en bloc exige le même volume.
+
+Un seul lien reconnu protège tout le dossier parent, y compris les éléments sans rapport. Vérifiez sa portée, surtout dans un répertoire de téléchargements. Les références externes, absolues ou propriétaires peuvent échapper à la détection ou cesser de fonctionner après déplacement. Les choix manuels sont à renouveler après une nouvelle analyse. Une copie interrompue peut laisser un répertoire temporaire .part.
+
 ## 1. Inventorier
 
 Ouvrir Nouvelle analyse avec Ctrl+N, ajouter des dossiers ou les déposer dans la fenêtre. Un lecteur monté est un dossier sélectionnable. Le mode expert accepte les extensions sans point, séparées par des virgules, les noms de dossiers à exclure, des tailles en octets et des dates AAAA-MM-JJ. Les filtres de dates portent sur la modification. Les profils économique, équilibré et maximal utilisent respectivement 1, 2 et 4 fils de calcul pour les empreintes.
@@ -50,7 +59,7 @@ Après un plantage, utiliser Vérifier les interruptions. L’application compar
 
 Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
 
-Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.0. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.1. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
 
 ## Extracteurs facultatifs
 

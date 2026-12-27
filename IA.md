@@ -1,4 +1,8 @@
-# Tri par modèle local • 0.2.0
+# Tri par modèle local • 0.2.1
+
+## Dossiers liés
+
+Avant le classement IA, les règles locales réservent les ensembles reconnus. Leurs membres ne sont pas envoyés au modèle pour un tri séparé. La catégorie proposée reste modifiable par « Dossier entier ». Cette protection fonctionne aussi sans Ollama.
 
 ## Configuration
 

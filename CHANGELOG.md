@@ -1,5 +1,11 @@
 # Versions
 
+## 0.2.1 - Dossiers liés
+
+- Détection de fichiers compagnons, volumes et références locales. Conservation des sous-dossiers et noms internes, y compris avec le tri IA.
+- Choix de la structure au scan et commande « Dossier entier ». Blocage des sélections incomplètes, du renommage individuel et de la quarantaine partielle.
+- Correction d’un plantage lors de la libération du graphique du tableau de bord.
+
 ## 0.2.0 — Tri par IA locale
 
 - Préréglages Qwen 2.5 7B et Ministral 3 (8B), installation facultative via Ollama.

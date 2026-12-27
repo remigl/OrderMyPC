@@ -91,7 +91,7 @@ class Window(QMainWindow):
         except (ValueError,OSError):
             self.prefs={}
             self.cfg=self.home/'preferences-recuperees.json'
-        self.setWindowTitle('SmartSorter 0.2.0  •  OrderMyPC')
+        self.setWindowTitle('SmartSorter 0.2.1  •  OrderMyPC')
         self.resize(1240,790)
         self.setAcceptDrops(True)
         self.setMinimumSize(980,670)
@@ -224,6 +224,10 @@ class Window(QMainWindow):
         self.job.progress.connect(self.progress)
         def finish():
             job=self.job
+            job.wait()
+            job.ctl.report=None
+            job.fn=None
+            job.finished.disconnect(finish)
             self.job=None
             self.lock(False)
             self.pause.setText('Pause')
@@ -278,6 +282,9 @@ class Window(QMainWindow):
         self.media=QCheckBox('Médias • ffprobe')
         self.profile=combo(['Équilibré','Économique','Performance maximale'])
         v.addWidget(row(self.rec,self.hidden,self.ocr,self.media,None,self.profile))
+        self.groupMode=combo(['Détecter les fichiers liés','Garder chaque dossier source entier','Garder chaque sous-dossier direct entier'])
+        self.groupMode.setToolTip('Les dossiers conservés gardent tous leurs fichiers et sous-dossiers. Les protections système restent actives.')
+        v.addWidget(row('Structure',self.groupMode,None))
         self.expert=QCheckBox('Mode expert')
         v.addWidget(self.expert)
         fields=QWidget()
@@ -291,6 +298,7 @@ class Window(QMainWindow):
         v.addWidget(fields)
         fields.hide()
         self.expert.toggled.connect(fields.setVisible)
+        self.groupMode.currentIndexChanged.connect(lambda i:self.rec.setChecked(True) if i else None)
         v.addWidget(row('Lecture seule   •   Liens et projets protégés exclus',None,button('Analyser les dossiers  →',self.analyze,True)))
     def addRoot(self,p):
         if p and Path(p).is_dir() and not self.roots.findItems(p,Qt.MatchExactly): self.roots.addItem(p)
@@ -315,7 +323,7 @@ class Window(QMainWindow):
                 elif k in ['start','end']: opt[k]=s
                 else: opt[k]=[x.strip().lower() for x in s.split(',') if x.strip()]
             opt['date']=self.date.currentText()
-        opt.update(hidden=self.hidden.isChecked(),recursive=self.rec.isChecked(),workers=[2,1,4][self.profile.currentIndex()],
+        opt.update(structure=self.groupMode.currentIndex(),hidden=self.hidden.isChecked(),recursive=self.rec.isChecked(),workers=[2,1,4][self.profile.currentIndex()],
             types=json.loads(self.types.toPlainText()),extract=dict(json.loads(self.extract.toPlainText()),ocr=self.ocr.isChecked(),media=self.media.isChecked()))
         self.save()
         self.last=time.monotonic()
@@ -421,7 +429,7 @@ class Window(QMainWindow):
         self.count=QLabel()
         v.addWidget(row(self.count,None,button('‹',lambda:self.refresh(-200)),button('›',lambda:self.refresh(200)),button('Exporter',self.export)))
         self.badge=QLabel()
-        v.addWidget(row(button('Ajouter la sélection',self.mark),button('Tous les résultats',self.markAll),button('Vider',self.clearMarks),self.badge,None,button('IA locale',self.openAI),button('Organiser  →',self.organize,True)))
+        v.addWidget(row(button('Ajouter la sélection',self.mark),button('Tous les résultats',self.markAll),button('Vider',self.clearMarks),self.badge,None,button('Dossier entier',self.wholeFolder),button('IA locale',self.openAI),button('Organiser  →',self.organize,True)))
     def focusSearch(self):
         self.go(2)
         self.search.setFocus()
@@ -473,10 +481,12 @@ class Window(QMainWindow):
             r=self.results[i]
             m=json.loads(r['extra'])
             lines=[r['path'],r['similar']]
+            if group:=m.get('ensemble'):
+                lines.extend(['Dossier lié • '+group['dossier'],group['indice'],'Destination • '+group['categorie']+' / '+Path(group['dossier']).name,'Utilisez « Dossier entier » pour conserver les noms et la structure.'])
             if r['dup']:
                 copies=list(self.c.execute("SELECT path FROM files WHERE sha=? ORDER BY mtime,path",(r['sha'],)))
                 lines+=[f"{len(copies)} exemplaires • {size((len(copies)-1)*r['size'])} récupérables • SHA-256 {r['sha']}",'À conserver (plus ancien) : '+copies[0][0]]
-            lines+= [f'{k}  •  {x}' for k,x in m.items() if k not in ('options','text','dhash','audio','video')]
+            lines+= [f'{k}  •  {x}' for k,x in m.items() if k not in ('options','text','dhash','audio','video','ensemble')]
             lines.append(m.get('text',''))
             entries.append('\n'.join(filter(bool,lines)))
         self.details.setPlainText('\n\n'.join(entries))
@@ -485,6 +495,7 @@ class Window(QMainWindow):
         if not ids: return
         p=Path(self.results[ids[0]]['path'])
         menu=QMenu(self)
+        menu.addAction('Garder le dossier entier',self.wholeFolder)
         menu.addAction('Copier le chemin',lambda:QApplication.clipboard().setText(str(p)))
         menu.addAction('Afficher le dossier',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(guard(p.parent)))))
         menu.addAction('Analyser la sélection avec l’IA locale',self.prepareAI)
@@ -496,6 +507,45 @@ class Window(QMainWindow):
             menu.addAction('Toujours conserver cet exemplaire pour cette analyse',protect)
         menu.addAction('Retirer de la sélection',lambda:self.mark(False))
         menu.exec_(self.files.viewport().mapToGlobal(point))
+    def wholeFolder(self):
+        ids=selected(self.files)
+        if not ids: return self.info('Sélectionnez un fichier du dossier.')
+        r=self.results[ids[0]]
+        group=group_of(r)
+        root=Path(group['dossier']) if group else Path(r['path']).parent
+        if not group:
+            options=[]
+            for d in Path(r['path']).parents:
+                if d.parent==d or d==Path.home() or not d.is_relative_to(Path(r['root'])): break
+                options.append(str(d))
+            if not options: return self.info('Sélectionnez un sous-dossier, hors racine du disque.')
+            chosen,ok=QInputDialog.getItem(self,'Garder ensemble','Dossier à préserver, sous-dossiers compris',options,0,False)
+            if not ok: return
+            root=Path(chosen)
+        category,ok=QInputDialog.getText(self,'Dossier entier','Dossier de destination sous la cible',text=group['categorie'] if group else 'Ensembles')
+        if not ok: return
+        category=clean(category)
+        prefix=str(root)+os.sep
+        rows=list(self.c.execute('SELECT path,extra FROM files WHERE substr(path,1,?)=?',(len(prefix),prefix)))
+        paths={x['path'] for x in rows}
+        if not paths: return self.info('Relancez l’analyse.')
+        for record in rows:
+            other=group_of(record)
+            if other and not Path(other['dossier']).is_relative_to(root):
+                return self.info('Ce dossier appartient à un ensemble plus large. Sélectionnez son dossier parent.')
+        if not self.confirm(f'Garder ensemble les {len(paths)} fichiers indexés de ce dossier ?\n{root}\n\nLa sélection sera remplacée. Destination prévue : {category}/{root.name}\nAucun fichier ne sera déplacé maintenant.'): return
+        group=dict(group or {'dossier':str(root),'indice':'Dossier choisi manuellement'},categorie=category)
+        with self.c:
+            self.c.executemany("UPDATE files SET extra=json_set(extra,'$.ensemble',json(?)),status='Dossier lié' WHERE path=?",
+                               [(json.dumps(group),p) for p in paths])
+        self.marked=paths
+        self.aiResults.clear()
+        self.aiPlan.clear()
+        self.refresh()
+        self.go(3)
+        self.summary.setText(f'1 dossier entier • {len(paths)} fichiers • noms et sous-dossiers conservés')
+
+
     def mark(self,add=True):
         for i in selected(self.files):
             (self.marked.add if add else self.marked.discard)(self.results[i]['path'])
@@ -540,6 +590,7 @@ class Window(QMainWindow):
         v.addWidget(row('2   Mode',self.mode,self.dest,button('Parcourir',lambda:self.dest.setText(QFileDialog.getExistingDirectory(self,'Destination')))))
         self.tree=combo([DEFAULT,'{annee}/{type}/{mois}','{categorie}/{emetteur}/{annee}','{type}/{artiste}/{album}',''])
         self.tree.setEditable(True)
+        self.tree.setToolTip('Les dossiers liés ignorent ce modèle et les règles de renommage. Leur contenu reste intact.')
         self.keep=QCheckBox('Garder les sous-dossiers')
         v.addWidget(row('Dossiers',self.tree,self.keep,None))
         self.naming=combo(['{nom_original}','{date} - {categorie} - {compteur}','{date} - {emetteur} - {reference}'])
@@ -571,11 +622,12 @@ class Window(QMainWindow):
         self.planTable.setColumnWidth(2,325)
         self.planTable.setColumnWidth(3,200)
         self.planTable.setColumnWidth(0,275)
+        self.planTable.setColumnWidth(1,145)
         self.planTable.setColumnHidden(3,True)
         self.mode.currentTextChanged.connect(lambda m:self.planTable.setColumnHidden(3,m!='Quarantaine'))
         self.planTable.doubleClicked.connect(self.editName)
         v.addWidget(self.planTable)
-        v.addWidget(row('Double-clic pour corriger le nom',None,button('Retirer les lignes',self.removeItems),button('3   Vérifier et appliquer',self.apply,True)))
+        v.addWidget(row('Double-clic pour voir le dossier ou corriger un nom',None,button('Retirer les lignes',self.removeItems),button('3   Vérifier et appliquer',self.apply,True)))
         self.items=[]
         self.frozen=None
     def settingsPlan(self):
@@ -588,6 +640,8 @@ class Window(QMainWindow):
             opt['rules']=[]
         return opt
     def calculate(self):
+        if not self.c.execute('PRAGMA user_version').fetchone()[0]:
+            return self.info('Cet index est antérieur à la protection des ensembles. Relancez une analyse.')
         if not self.marked: return self.info("Ajoutez d’abord des fichiers à la sélection dans l’explorateur.")
         opt=self.settingsPlan()
         paths=sorted(self.marked)
@@ -610,7 +664,7 @@ class Window(QMainWindow):
             self.redraw()
         self.work(run,done)
     def redraw(self):
-        fill(self.planTable,[(r['src'],r['mode'],r['dst'],r['keeper'] or '—') for r in self.items])
+        fill(self.planTable,[(r['src'],(f"Dossier × {len(r['ensemble']['files'])}" if 'ensemble' in r else r['mode']),r['dst'],r['keeper'] or '—') for r in self.items])
         folders={p for r in self.items for p in Path(r['dst']).parents if not p.exists()}
         volume=sum(t['size'] for t in self.items)
         self.summary.setText(f"{len(self.items)} opérations • {size(volume)} • {len(folders)} dossiers à créer • {sum(r['conflict'] for r in self.items)} conflits résolus")
@@ -619,6 +673,8 @@ class Window(QMainWindow):
         self.redraw()
     def editName(self,index):
         t=self.items[index.row()]
+        if 'ensemble' in t:
+            return self.info('Contenu conservé dans son arborescence :\n'+'\n'.join(sorted(t['ensemble']['files'])))
         if t['keeper']: return self.info('Original conservé : '+t['keeper'])
         p=Path(t['dst'])
         value,ok=QInputDialog.getText(self,'Corriger','Nom sans extension',text=p.stem)
@@ -633,7 +689,9 @@ class Window(QMainWindow):
         if action=='Simulation': return self.info('Simulation uniquement. Aucun fichier ne sera modifié.')
         required=sum(t['size'] for t in self.items if action=='Copie' or Path(t['src']).stat().st_dev!=Path(t['base']).stat().st_dev)
         if required and shutil.disk_usage(self.items[0]['base']).free<required: return self.info('Espace insuffisant')
-        if not self.confirm(action+' • '+self.summary.text()+'\nEspace nécessaire : '+size(required)+'\nConfirmer les opérations affichées ?'): return
+        groups=[x for x in self.items if 'ensemble' in x]
+        note=(f"\n{len(groups)} dossiers entiers, {sum(len(x['ensemble']['files']) for x in groups)} fichiers liés. Vérifiez le contenu par double-clic." if groups else '')
+        if not self.confirm(action+' • '+self.summary.text()+note+'\nEspace nécessaire : '+size(required)+'\nConfirmer les opérations affichées ?'): return
         items=self.items[:]
         self.work(lambda c,ctl:execute(c,items,ctl),self.applied)
     def applied(self,errors):
@@ -855,11 +913,14 @@ class Window(QMainWindow):
         if not ids or ids[0]>=len(self.aiPaths): return
         path=self.aiPaths[self.aiOffset+ids[0]]
         r=self.c.execute('SELECT * FROM files WHERE path=?',(path,)).fetchone()
+        if r and (group:=group_of(r)):
+            self.aiDetails.setPlainText('Pas de requête IA individuelle. Dossier lié • '+group['dossier']+'\n'+group['indice'])
+            return
         if r: self.aiDetails.setPlainText(json.dumps(json.loads(evidence(r,self.addText.isChecked())),ensure_ascii=False,indent=2))
 
     def eligible(self,p):
         item=self.aiResults.get(p)
-        return bool(item and item['categorie']!='À vérifier' and item['confiance']*100>=self.cutoff.value())
+        return bool(item and (item.get('ensemble') or item['categorie']!='À vérifier' and item['confiance']*100>=self.cutoff.value()))
 
     def drawAI(self):
         data=[]
@@ -870,6 +931,9 @@ class Window(QMainWindow):
             item=self.aiResults.get(p)
             if not item: data.append((Path(p).name,'En attente','','','',''))
             else:
+                if item.get('ensemble'):
+                    data.append((Path(p).name,item['categorie'],'Dossier lié','Conservé','—',item['indices']))
+                    continue
                 category=item['categorie'] if self.eligible(p) else 'À vérifier • '+item['categorie']
                 data.append((Path(p).name,category,f"{item['confiance']:.0%}",item['nom_propose'],f"{item.get('annee','')} {item.get('source','')}",item['indices']))
         fill(self.aiTable,data)
@@ -885,7 +949,7 @@ class Window(QMainWindow):
         cfg=self.aiConfig()
         if not cfg['model']: return self.info('Choisissez un modèle installé.')
         fields='noms et métadonnées' + (' et extraits' if cfg['text'] else '')
-        if not self.confirm(f"Analyser {len(self.aiPaths)} fichiers avec {cfg['model']} sur {endpoint(cfg)} ?\nDonnées : {fields}.\nAucun déplacement."): return
+        if not self.confirm(f"Analyser {len(self.aiPaths)} fichiers avec {cfg['model']} sur {endpoint(cfg)} ?\nDonnées : {fields}.\nLes dossiers liés gardent leur structure, sans analyse IA individuelle. Aucun déplacement."): return
         paths=self.aiPaths[:]
         self.aiResults={}
         self.drawAI()
