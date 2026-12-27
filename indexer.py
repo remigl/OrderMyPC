@@ -175,6 +175,8 @@ def scan(db,roots,opt,ctl):
                     meta=json.loads(old['extra']) if old and 'création' in json.loads(old['extra']) and json.loads(old['extra']).get('options')==opt.get('extract',{}) else inspect_file(p,opt.get('extract',{}))
                     meta['création']=datetime.fromtimestamp(getattr(s,'st_birthtime',s.st_ctime)).isoformat(timespec='seconds')
                     meta.pop('ensemble',None)
+                    meta.pop('tri',None)
+                    meta.pop('conflit_tri',None)
                     if group: meta['ensemble']=group
                     sample=meta.pop('_sample',None) or (old and old['sample'])
                     kind=types.get(meta.get('format',ext),types.get(ext,'Autres'))
@@ -198,6 +200,9 @@ def scan(db,roots,opt,ctl):
         ctl.check()
         c.commit()
         duplicates(c,ctl,opt.get('workers',2))
+        if opt.get('hybrid'):
+            from intelligence import classify_scan
+            classify_scan(c,ctl,opt['hybrid'])
         ctl.report('Terminé',count)
         return errors
     finally: c.close()

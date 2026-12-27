@@ -131,6 +131,61 @@ def classify(c,cfg,text):
     c.commit()
     return result
 
+def classify_scan(c,ctl,options):
+    from operations import match_rule
+    from documents import TOPICS
+    from http.client import HTTPException
+    cfg=options['config']
+    topics=options.get('topics',TOPICS)
+    rules=[r for r in options.get('rules',[]) if r.get('active',True)]
+    stats=options['stats']
+    stats.update(accepted=0,review=0,offline='',requested=0)
+    checked=None
+    # Parcourir les clés stables, même après l'écriture des résultats dans files.
+    for row in c.execute("SELECT * FROM files WHERE links=1 AND size>0 ORDER BY path"):
+        ctl.check()
+        meta=json.loads(row['extra'])
+        if meta.get('ensemble') or meta.get('sensibilité') or row['status']=='Lecture impossible': continue
+        if any(match_rule(row,r) for r in rules): continue
+        title=' '.join(str(meta.get(k,'')) for k in ('titre','sujet'))
+        stem=row['name'].rsplit('.',1)[0].replace('_',' ')
+        clues=(stem+' '+title+' '+meta.get('text','')).casefold()
+        matches={t for t in topics if t.casefold().rstrip('s') in clues}
+        conflict=len(matches)>1
+        if meta.get('categorie') and not conflict: continue
+        generic=row['kind'] in ('Autres','Documents PDF','Documents texte','Tableurs','Présentations','Messagerie')
+        mismatch=meta.get('warning')=='Extension incohérente'
+        if not (generic or matches or mismatch or (row['kind']=='Images' and title.strip())): continue
+        if conflict:
+            # Aucun des mots clés concurrents ne doit gagner par sa position.
+            meta['conflit_tri']=True
+            c.execute('UPDATE files SET extra=? WHERE path=?',(json.dumps(meta,ensure_ascii=False),row['path']))
+        if not title.strip() and re.fullmatch(r'(?i)(?:scan|document|img|dsc|file|fichier|sans titre)[ _.-]*[0-9 _.-]*',stem): continue
+        if not (title.strip() or re.search(r'[^\W\d_]{3}',stem) or (cfg['text'] and meta.get('text'))): continue
+        reason='Indices contradictoires' if conflict else 'Catégorie à préciser'
+        if stats['offline']:
+            stats['review']+=1
+            continue
+        stats['requested']+=1
+        ctl.report('IA locale • '+cfg['model'],stats['requested'])
+        try:
+            if checked is None: checked=verified(cfg)
+            answer=classify(c,checked,evidence(row,cfg['text']))
+            ctl.check()
+            accept=answer['categorie'] not in ('À vérifier','Documents') and answer['confiance']*100>=options['cutoff']
+            decision=dict(motif=reason,modele=cfg['model'],indices=answer['indices'],
+                          confiance=answer['confiance'],proposition=answer['categorie'],retenue=accept)
+        except (OSError,HTTPException,ValueError,TypeError,KeyError,AttributeError,IndexError) as exc:
+            if checked is None or isinstance(exc,(OSError,HTTPException)):
+                stats['offline']=str(exc)[:180] or 'Serveur indisponible'
+            decision=dict(motif=reason,modele=cfg['model'],indices='IA indisponible ou réponse invalide',retenue=False)
+            accept=False
+        stats['accepted' if accept else 'review']+=1
+        meta['tri']=decision
+        c.execute('UPDATE files SET extra=? WHERE path=?',(json.dumps(meta,ensure_ascii=False),row['path']))
+    c.commit()
+
+
 def batch(c,ctl,cfg,paths):
     checked=False
     results={}

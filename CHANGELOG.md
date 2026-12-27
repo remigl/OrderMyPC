@@ -1,5 +1,11 @@
 # Versions
 
+## 0.2.2 - Analyse hybride
+
+- Recours sélectif au modèle local pendant le scan, avec repli si le serveur est absent.
+- Colonne Classement, explications et modèle de dossiers {classement}. Conservation des règles et des ensembles.
+- Mémorisation du modèle, du serveur, du port et du seuil de confiance.
+
 ## 0.2.1 - Dossiers liés
 
 - Détection de fichiers compagnons, volumes et références locales. Conservation des sous-dossiers et noms internes, y compris avec le tri IA.

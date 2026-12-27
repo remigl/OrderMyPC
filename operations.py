@@ -3,7 +3,7 @@ from ensembles import group_of,folder_plan,transfer_folder,undo_folder,fingerpri
 import uuid, re, shutil, unicodedata, errno
 MONTHS="Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre".split()
 MODES=['Simulation','Copie','Déplacement','Renommage','Quarantaine']
-DEFAULT='{type}/{annee}/{mois_numero} - {mois_nom}'
+DEFAULT='{classement}/{annee}/{mois_numero} - {mois_nom}'
 
 def clean(value):
     s=re.sub(r'[\x00-\x1f<>:"/\\|?*]','_',str(value)).strip().rstrip('. ')
@@ -21,11 +21,18 @@ def match_rule(r,rule):
         else: raise ValueError("Opérateur inconnu")
     return bool(checks) and (all if rule.get('mode','ET')=='ET' else any)(checks)
 
+def classement(r,m):
+    if m.get('ensemble'): return m['ensemble']['categorie']
+    decision=m.get('tri',{})
+    if decision.get('retenue'): return decision['proposition']
+    if m.get('conflit_tri'): return r['kind']
+    return m.get('categorie') or r['kind']
+
 def render(r,i,opt):
     p=Path(r['path'])
     m=json.loads(r['extra'])
     y,mo,d=r['date'].split('-')
-    values=dict(type=r['kind'],categorie=m.get('categorie') or r['kind'],annee=y,mois=mo,
+    values=dict(classement=classement(r,m),type=r['kind'],categorie=m.get('categorie') or r['kind'],annee=y,mois=mo,
         mois_nom=MONTHS[int(mo)-1],mois_numero=mo,jour=d,date=r['date'],nom_original=p.stem,
         compteur=f'{i:03d}',extension=p.suffix[1:],heure=datetime.fromtimestamp(r['mtime']/1e9).strftime('%H-%M'))
     for key in ('emetteur','objet','reference','sous_categorie','artiste','album','type_document'):

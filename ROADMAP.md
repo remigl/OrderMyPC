@@ -1,5 +1,9 @@
 # SmartSorter • Plan de développement
 
+## Version 0.2.2
+
+Analyse hybride intégrée à l’inventaire. Test réel avec Qwen 2.5 7B et trois fichiers synthétiques. Seul le billet de train a nécessité le modèle. Vérifications supplémentaires avec réponses simulées, seuil, cache, conflit de thèmes et serveur absent. Les performances sur de gros lots ambigus restent à mesurer.
+
 ## Version 0.2.1
 
 Protection par dossier, sélection manuelle et simulation groupée. Cas synthétiques couverts avec dépendances, sélection incomplète, collisions et annulation. Prochaine étape envisagée pour les dossiers mixtes, isoler plusieurs ensembles indépendants après validation de leurs limites par l’utilisateur.

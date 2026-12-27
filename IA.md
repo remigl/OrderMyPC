@@ -1,4 +1,14 @@
-# Tri par modèle local • 0.2.1
+# Tri par modèle local • 0.2.2
+
+## Analyse hybride pendant l’inventaire
+
+Dans « Nouvelle analyse », l’assistance locale est activée par défaut, y compris pour les analyses planifiées. Choisissez le serveur, le modèle et le seuil dans « Analyse IA ». Ces trois réglages et le port sont mémorisés. Le serveur doit être démarré. Aucun modèle n’est téléchargé ni lancé en arrière-plan par le scan lui-même.
+
+Les règles explicites et les dossiers liés sont prioritaires. Un thème unique reconnu localement suffit généralement. Les documents génériques, les formats inconnus, les indices contradictoires ou certains titres et formats incohérents peuvent justifier une requête. Le programme ignore les fichiers vides, les liens physiques, les fichiers signalés sensibles et les noms sans indice exploitable. Ces heuristiques ne détectent pas toutes les informations sensibles.
+
+Seuls le nom et les métadonnées sont transmis au serveur local pour le classement automatique. L’option d’extrait concerne le traitement manuel. Le cache est réutilisé après vérification du modèle. La colonne Classement montre le résultat utilisé par {classement}. Les détails indiquent le modèle, les indices et la confiance quand une réponse a été obtenue. La confiance est déclarative. Une réponse trop faible, générique, invalide ou absente laisse le classement local en place. En cas de conflit non résolu, le type est conservé. Si le serveur est indisponible, le scan continue et la barre d’état le signale. Relancez une analyse après avoir changé de modèle ou de seuil.
+
+Le traitement manuel ci-dessous reste disponible pour demander un second avis ciblé.
 
 ## Dossiers liés
 

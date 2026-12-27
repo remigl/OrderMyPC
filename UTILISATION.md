@@ -1,5 +1,9 @@
 # Utiliser SmartSorter
 
+## Analyse hybride
+
+Démarrez votre serveur local et sélectionnez le modèle dans « Analyse IA ». Lancez l’analyse normale. Ouvrez l’Explorateur et comparez « Type » et « Classement ». Sélectionnez une ligne pour consulter les indices. Le modèle de dossiers {classement}/{annee}/{mois_numero} - {mois_nom} utilise les propositions fiables et les thèmes locaux. Choisissez {type} pour un classement par format. Les règles personnalisées restent prioritaires et les fichiers liés restent groupés. L’analyse seule ne déplace ni ne renomme de fichier.
+
 ## Garder des fichiers ensemble
 
 1. Relancez une analyse sans filtre, sous-dossiers compris. Dans « Structure », laissez la détection automatique ou choisissez de conserver chaque source entière ou chaque sous-dossier direct. Pour des dossiers frères qui dépendent les uns des autres, prenez le parent commun comme source entière.
@@ -59,7 +63,7 @@ Après un plantage, utiliser Vérifier les interruptions. L’application compar
 
 Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
 
-Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.1. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.2. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
 
 ## Extracteurs facultatifs
 

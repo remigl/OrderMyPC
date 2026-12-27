@@ -195,7 +195,7 @@ class Window(QMainWindow):
             self.ext.clear()
             self.when.clear()
             self.kind.clear()
-            self.kind.addItems(['Toutes catégories']+[r[0] for r in self.c.execute("SELECT DISTINCT kind FROM files ORDER BY kind")])
+            self.kind.addItems(['Tous les types']+[r[0] for r in self.c.execute("SELECT DISTINCT kind FROM files ORDER BY kind")])
             self.comparison.setVisible(i==5)
             self.refresh()
         if k==3:
@@ -218,6 +218,7 @@ class Window(QMainWindow):
     def start(self,fn,done):
         if self.job: return
         self.lock(True)
+        self.status.setToolTip('')
         self.status.setText('Préparation…')
         self.started=time.monotonic()
         self.job=Worker(fn)
@@ -285,6 +286,10 @@ class Window(QMainWindow):
         self.groupMode=combo(['Détecter les fichiers liés','Garder chaque dossier source entier','Garder chaque sous-dossier direct entier'])
         self.groupMode.setToolTip('Les dossiers conservés gardent tous leurs fichiers et sous-dossiers. Les protections système restent actives.')
         v.addWidget(row('Structure',self.groupMode,None))
+        self.hybrid=QCheckBox('IA locale en cas de doute • nom et métadonnées')
+        self.hybrid.setChecked(self.prefs.get('hybrid',True))
+        self.scanModel=QLabel()
+        v.addWidget(row(self.hybrid,self.scanModel,None,button('Configurer',lambda:self.go(7))))
         self.expert=QCheckBox('Mode expert')
         v.addWidget(self.expert)
         fields=QWidget()
@@ -325,6 +330,10 @@ class Window(QMainWindow):
             opt['date']=self.date.currentText()
         opt.update(structure=self.groupMode.currentIndex(),hidden=self.hidden.isChecked(),recursive=self.rec.isChecked(),workers=[2,1,4][self.profile.currentIndex()],
             types=json.loads(self.types.toPlainText()),extract=dict(json.loads(self.extract.toPlainText()),ocr=self.ocr.isChecked(),media=self.media.isChecked()))
+        stats={}
+        if self.hybrid.isChecked():
+            opt['hybrid']=dict(config=dict(self.aiConfig(),text=False),cutoff=self.cutoff.value(),
+                rules=json.loads(self.rules.toPlainText()),topics=opt['extract'].get('topics',TOPICS),stats=stats)
         self.save()
         self.last=time.monotonic()
         self.marked.clear()
@@ -336,6 +345,11 @@ class Window(QMainWindow):
         self.drawAI()
         def done(errors):
             self.go(0 if auto else 2)
+            if stats:
+                note=f"IA locale • {stats['accepted']} classements retenus • {stats['review']} sans décision"
+                if stats['offline']: note+=' • Modèle indisponible, classement classique conservé'
+                self.status.setText(note)
+                self.status.setToolTip(stats['offline'])
             if errors: self.info(f'{len(errors)} remarques\n'+'\n'.join(errors[:12]))
         self.start(lambda ctl:scan(self.db,roots,opt,ctl),done)
 
@@ -413,9 +427,10 @@ class Window(QMainWindow):
         self.comparison=row('Seuil en %',self.threshold,button('Comparer les contenus',self.compare),None,'Aucune suppression automatique')
         v.addWidget(self.comparison)
         split=QSplitter(Qt.Vertical)
-        self.files=table(['Nom','Taille','Catégorie','Date','Source','État','Doublon','Chemin'])
+        self.files=table(['Nom','Taille','Type','Classement','Date','Source','État','Doublon','Chemin'])
         self.files.setColumnWidth(0,215)
         self.files.setColumnWidth(2,145)
+        self.files.setColumnWidth(3,165)
         self.files.itemSelectionChanged.connect(self.preview)
         self.files.setToolTip('Ctrl ou Maj pour sélectionner plusieurs lignes. Clic droit pour les options.')
         self.files.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -470,7 +485,7 @@ class Window(QMainWindow):
         self.offset=min(max(0,self.offset+delta),max(0,(n-1)//200*200)) if delta else 0
         self.results=list(self.c.execute('SELECT * FROM files'+sql+' ORDER BY sha,path LIMIT 200 OFFSET ?',[*args,self.offset]))
         self.count.setText(f'{min(n,self.offset+1)}–{self.offset+len(self.results)} sur {n}   •   {size(total)}')
-        fill(self.files,[(r['name'],size(r['size']),r['kind'],r['date'],r['source'],r['status'],'Oui' if r['dup'] else '',r['path']) for r in self.results])
+        fill(self.files,[(r['name'],size(r['size']),r['kind'],classement(r,json.loads(r['extra'])),r['date'],r['source'],r['status'],'Oui' if r['dup'] else '',r['path']) for r in self.results])
         self.badge.setText(f'{len(self.marked)} retenus')
         if self.results: self.files.selectRow(0)
         else: self.details.setPlainText('Aucun fichier correspondant.')
@@ -481,12 +496,19 @@ class Window(QMainWindow):
             r=self.results[i]
             m=json.loads(r['extra'])
             lines=[r['path'],r['similar']]
+            tri=m.get('tri')
+            if m.get('conflit_tri'): lines.append('Plusieurs thèmes possibles • classement à vérifier')
+            if tri and not m.get('ensemble'):
+                state='retenu' if tri['retenue'] else 'non retenu'
+                lines.append(f"IA locale • {tri['modele']} • {tri['motif']} • {state}")
+                if 'proposition' in tri: lines.append(f"{tri['proposition']} • {tri['confiance']:.0%}")
+                lines.append(tri['indices'])
             if group:=m.get('ensemble'):
                 lines.extend(['Dossier lié • '+group['dossier'],group['indice'],'Destination • '+group['categorie']+' / '+Path(group['dossier']).name,'Utilisez « Dossier entier » pour conserver les noms et la structure.'])
             if r['dup']:
                 copies=list(self.c.execute("SELECT path FROM files WHERE sha=? ORDER BY mtime,path",(r['sha'],)))
                 lines+=[f"{len(copies)} exemplaires • {size((len(copies)-1)*r['size'])} récupérables • SHA-256 {r['sha']}",'À conserver (plus ancien) : '+copies[0][0]]
-            lines+= [f'{k}  •  {x}' for k,x in m.items() if k not in ('options','text','dhash','audio','video','ensemble')]
+            lines+= [f'{k}  •  {x}' for k,x in m.items() if k not in ('options','text','dhash','audio','video','ensemble','tri')]
             lines.append(m.get('text',''))
             entries.append('\n'.join(filter(bool,lines)))
         self.details.setPlainText('\n\n'.join(entries))
@@ -588,9 +610,9 @@ class Window(QMainWindow):
         self.dest=QLineEdit()
         self.dest.setPlaceholderText('Destination existante • inutile pour le renommage')
         v.addWidget(row('2   Mode',self.mode,self.dest,button('Parcourir',lambda:self.dest.setText(QFileDialog.getExistingDirectory(self,'Destination')))))
-        self.tree=combo([DEFAULT,'{annee}/{type}/{mois}','{categorie}/{emetteur}/{annee}','{type}/{artiste}/{album}',''])
+        self.tree=combo([DEFAULT,'{type}/{annee}/{mois_numero} - {mois_nom}','{annee}/{type}/{mois}','{categorie}/{emetteur}/{annee}','{type}/{artiste}/{album}',''])
         self.tree.setEditable(True)
-        self.tree.setToolTip('Les dossiers liés ignorent ce modèle et les règles de renommage. Leur contenu reste intact.')
+        self.tree.setToolTip('{classement} combine règles locales et IA. {type} conserve le type du fichier. Les dossiers liés ignorent ce modèle et les règles de renommage. Leur contenu reste intact.')
         self.keep=QCheckBox('Garder les sous-dossiers')
         v.addWidget(row('Dossiers',self.tree,self.keep,None))
         self.naming=combo(['{nom_original}','{date} - {categorie} - {compteur}','{date} - {emetteur} - {reference}'])
@@ -752,7 +774,8 @@ class Window(QMainWindow):
         rules.append(dict(active=True,mode='ET',conditions=[[self.field.currentText(),self.op.currentText(),self.value.text()]],target=self.target.text()))
         self.rules.setPlainText(json.dumps(rules,ensure_ascii=False,indent=2))
     def save(self):
-        prefs=dict(roots=self.sources(),dark=self.dark.isChecked(),interval=self.interval.value())
+        prefs=dict(hybrid=self.hybrid.isChecked(),provider=self.provider.currentText(),port=self.port.value(),
+                   model=self.model.currentText(),cutoff=self.cutoff.value(),roots=self.sources(),dark=self.dark.isChecked(),interval=self.interval.value())
         for key in ('rules','types','extract'):
             s=getattr(self,key).toPlainText()
             parsed=json.loads(s)
@@ -827,6 +850,16 @@ class Window(QMainWindow):
         for signal in (self.model.currentTextChanged,self.provider.currentTextChanged,self.port.valueChanged,
                        self.prompt.textChanged,self.addText.toggled):
             signal.connect(self.invalidateAI)
+
+        self.provider.setCurrentText(self.prefs.get('provider','Ollama'))
+        self.port.setValue(self.prefs.get('port',self.port.value()))
+        self.model.setCurrentText(self.prefs.get('model',self.model.currentText()))
+        self.cutoff.setValue(self.prefs.get('cutoff',80))
+        def updateScan(*args):
+            self.scanModel.setText(f"{self.provider.currentText()} • {self.model.currentText()} • {self.cutoff.value()} %")
+        for signal in (self.model.currentTextChanged,self.provider.currentTextChanged,self.cutoff.valueChanged):
+            signal.connect(updateScan)
+        updateScan()
 
     def invalidateAI(self):
         if self.aiResults:

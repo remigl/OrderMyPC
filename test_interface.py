@@ -34,6 +34,7 @@ class Interface(unittest.TestCase):
                 w.show()
                 w.go(1)
                 w.addRoot(str(src))
+                w.hybrid.setChecked(False)
                 w.analyze()
                 wait()
                 self.assertEqual(len(w.results),8)
@@ -141,8 +142,32 @@ class Interface(unittest.TestCase):
             try:
                 w.show()
                 w.addRoot(str(src))
-                w.analyze()
+                trip=src/'billet_TGV.txt'
+                trip.write_text('test')
+                def hybrid(cfg,path,payload=None):
+                    if path!='/api/chat': return local(cfg,path,payload)
+                    data=json.loads(payload['messages'][1]['content'])
+                    self.assertEqual(data['nom'],trip.name)
+                    self.assertNotIn('extrait',data)
+                    answer=dict(categorie='Voyages',nom_propose='Trajet',confiance=.97,indices='TGV')
+                    return dict(message=dict(content=json.dumps(answer)))
+                with patch('intelligence.api',side_effect=hybrid):
+                    w.analyze()
+                    wait()
+                i=next(i for i,r in enumerate(w.results) if r['name']==trip.name)
+                self.assertEqual(w.files.item(i,3).text(),'Voyages')
+                w.files.selectRow(i)
+                self.assertIn('97%',w.details.toPlainText())
+                w.marked={str(trip)}
+                w.organize()
+                w.dest.setText(str(out))
+                w.calculate()
                 wait()
+                self.assertEqual(Path(w.items[0]['dst']).relative_to(out).parts[0],'Voyages')
+                trip.unlink()
+                with patch('intelligence.api',side_effect=AssertionError):
+                    w.analyze()
+                    wait()
                 w.go(7)
                 self.assertEqual(len(w.aiPaths),2)
                 with patch('intelligence.api',side_effect=local):
