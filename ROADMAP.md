@@ -9,7 +9,11 @@ Chaque étape inclut une vérification sur un répertoire synthétique isolé.
 5. IA — soumettre sur demande un extrait contrôlé, valider le JSON et limiter les dépenses. Tester sans données réelles avec serveur simulé.
 6. Analyse avancée — similarité, règles, graphiques et nettoyage indicatif. Mesurer les temps à froid et à chaud.
 7. Livraison — faire tourner les tests, lancer Qt hors écran, compiler les lanceurs, vérifier l'installation isolée et documenter les limites.
-## État de la version 0.1.0
+## État de la version 0.2.0
+
+Le tri local remplace la phase 5 initiale. Un essai réel avec Ollama et Qwen 2.5 7B sur des fichiers artificiels a reconnu une facture à partir du nom et une fiche de paie à partir du titre Office. Le texte est facultatif. Les résultats incertains sont exclus du plan. Le chargement et le dialogue de Ministral 3 (8B) ont été testés sur des réponses simulées. La suite compte 24 tests réussis et un ignoré (liens physiques). LM Studio reste à vérifier avec un modèle réel. Le temps par fichier dépend du matériel. La liste est paginée mais les propositions du lot restent en mémoire.
+
+## Historique de la version 0.1.0
 
 | Phase | Développé et contrôlé | Limites et suite |
 | --- | --- | --- |

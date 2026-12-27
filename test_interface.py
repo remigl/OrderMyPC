@@ -66,19 +66,11 @@ class Interface(unittest.TestCase):
                 w.go(0)
                 self.assertEqual(len(w.groups[0]),4)
                 self.assertFalse(w.grab().isNull())
-            finally: w.close()
-    def test_schema(self):
-        item=dict.fromkeys(FIELDS)
-        item.update(confiance=.8,verification_requise=True)
-        self.assertEqual(validate(item),item)
-        with self.assertRaises(ValueError): validate(dict(item,action='delete'))
-        with self.assertRaises(ValueError): request({'url':'https://example.invalid'},'')
-    def test_ai_cache(self):
-        c=connect(':memory:')
-        with patch('intelligence.request',return_value={'categorie':'Factures'}) as f:
-            for i in range(2): classify(c,{},'','Facture fictive')
-            self.assertEqual(f.call_count,1)
-        c.close()
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()
     def test_office(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
             p=create(Path(t))
@@ -87,30 +79,109 @@ class Interface(unittest.TestCase):
             self.assertEqual(meta['categorie'],'Contrats')
             self.assertEqual(inspect_file(p/'Photo 2025-03-26.jpg',{})['dimensions'],'480 × 320')
 
-    def test_api(self):
-        from http.server import BaseHTTPRequestHandler,HTTPServer
-        import threading
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self,*args): pass
-            def do_POST(self):
-                req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-                assert req['messages'][-1]['content']=='Extrait artificiel'
-                answer=dict.fromkeys(FIELDS)
-                answer.update(confiance=.9,verification_requise=True,categorie='Devis')
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(json.dumps({'choices':[{'message':{'content':json.dumps(answer)}}]}).encode())
-        try: server=HTTPServer(('127.0.0.1',0),Handler)
-        except OSError as e: self.skipTest(str(e))
-        with server:
-            th=threading.Thread(target=server.handle_request,daemon=True)
-            th.start()
-            cfg=dict(provider='Ollama',url=f'http://127.0.0.1:{server.server_port}/v1',model='test',prompt=PROMPT,temp=.1,tokens=500)
-            self.assertEqual(request(cfg,'','Extrait artificiel')['categorie'],'Devis')
-            th.join(1)
     def test_media(self):
         from documents import media_signature
         with patch('documents.run',return_value=bytes(range(72))*3):
             self.assertEqual(media_signature('artificiel',True),[0,0,0])
         with patch('documents.run',return_value=bytes(400)+b'\x02\x00'*200):
             self.assertEqual(len(media_signature('artificiel',False)),2)
+
+    def test_local_model(self):
+        cfg=dict(provider='Ollama',port=11434,model='qwen2.5:7b',prompt=PROMPT,categories=CATEGORIES,text=False)
+        answer=dict(categorie='Factures',nom_propose='Facture mars',confiance=.94,indices='Mot facture')
+        self.assertEqual(validate(answer),answer)
+        for changes in (dict(action='delete'),dict(confiance=True),dict(categorie='../../test')):
+            with self.assertRaises(ValueError): validate(dict(answer,**changes))
+        with self.assertRaises(ValueError): endpoint(dict(cfg,provider='OpenAI'))
+        self.assertEqual(endpoint(dict(cfg,url='https://invalid.invalid')),'http://127.0.0.1:11434')
+        with patch('intelligence.api',return_value={'models':[dict(name='foo:cloud',digest='a',size=100000000)]}):
+            with self.assertRaises(ValueError): verified(cfg)
+        c=connect(':memory:')
+        with patch('intelligence.request',return_value=answer) as model:
+            for name in ['titre','titre','titre2']: classify(c,cfg,name)
+            self.assertEqual(model.call_count,2)
+        c.close()
+
+    def test_local_sort(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
+            p=Path(t)
+            src=p/'source'
+            src.mkdir()
+            out=p/'dest'
+            out.mkdir()
+            f=src/'EDF_facture_2025-03-04.txt'
+            f.write_text('Texte très privé','utf8')
+            (src/'inconnu.xyz').touch()
+            w=Window(p/'prefs')
+            errors=[]
+            w.info=errors.append
+            w.confirm=lambda _:True
+            def wait():
+                limit=time.monotonic()+15
+                while w.job and time.monotonic()<limit:
+                    self.app.processEvents()
+                    time.sleep(.01)
+                self.assertIsNone(w.job)
+                self.assertFalse(errors,errors)
+            def local(cfg,path,payload=None):
+                if path=='/api/tags': return {'models':[dict(name='qwen2.5:7b',digest='123',size=5000000000)]}
+                if path=='/api/show': return {}
+                data=json.loads(payload['messages'][1]['content'])
+                self.assertNotIn('extrait',data)
+                self.assertNotIn(str(src),str(data))
+                self.assertIn('création',data)
+                answer=dict(categorie='Factures',nom_propose='Facture EDF',confiance=.95 if 'EDF' in data['nom'] else .3,indices='EDF')
+                return dict(message=dict(content=json.dumps(answer)))
+            try:
+                w.show()
+                w.addRoot(str(src))
+                w.analyze()
+                wait()
+                w.go(7)
+                self.assertEqual(len(w.aiPaths),2)
+                with patch('intelligence.api',side_effect=local):
+                    w.listModels()
+                    wait()
+                    w.runAI()
+                    wait()
+                w.renameAI.setChecked(True)
+                w.useResults()
+                w.dest.setText(str(out))
+                w.calculate()
+                wait()
+                self.assertEqual(len(w.items),1)
+                self.assertEqual(w.settingsPlan(),w.frozen)
+                self.assertEqual(Path(w.items[0]['dst']),out/'Factures'/'2025'/'Facture EDF.txt')
+                self.assertFalse(list(out.iterdir()))
+                w.mode.setCurrentIndex(1)
+                w.calculate()
+                wait()
+                w.apply()
+                wait()
+                self.assertTrue(f.exists())
+                self.assertEqual((out/'Factures'/'2025'/'Facture EDF.txt').read_bytes(),f.read_bytes())
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()
+    def test_metadata_year(self):
+        r=dict(name="scan001.docx",source="Modification",date="2026-03-01",extra=json.dumps(dict(titre="Bulletin de salaire février 2025")))
+        self.assertEqual(filing_year(r),("2025","Titre"))
+        r.update(extra=json.dumps(dict(titre="Bilans 2024 et 2025")))
+        self.assertEqual(filing_year(r),("2026","Modification"))
+    def test_ministral(self):
+        cfg=dict(provider='Ollama',port=11434,model='ministral-3:8b',prompt=PROMPT,categories=CATEGORIES,text=False)
+        self.assertIn(cfg['model'],PRESETS)
+        answer=dict(categorie='Factures',nom_propose='Facture',confiance=.94,indices='Mot facture')
+        with patch('intelligence.api',side_effect=[{'models':[dict(name=cfg['model'],digest='abc',size=6000000000)]},{},{'message':{'content':json.dumps(answer)}}]) as api_call:
+            self.assertEqual(request(verified(cfg),'{"nom":"facture.pdf"}'),answer)
+            self.assertEqual(api_call.call_args.args[2]['model'],'ministral-3:8b')
+        with patch('intelligence.models',side_effect=[{}, {cfg['model']:'abc'}]),patch('intelligence.urllib.request.build_opener') as opener:
+            import io
+            opener.return_value.open.return_value=io.BytesIO(b'{"status":"success"}')
+            self.assertIn(cfg['model'],install_model(cfg,Control()))
+            req=opener.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url,'http://127.0.0.1:11434/api/pull')
+            self.assertEqual(json.loads(req.data),{'model':'ministral-3:8b','stream':True})

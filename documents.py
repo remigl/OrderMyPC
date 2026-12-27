@@ -87,6 +87,16 @@ def inspect_file(p,opt):
     m={'options':opt}
     ext=p.suffix[1:].lower()
     try:
+        if ext in ('docx','xlsx','pptx'):
+            try:
+                with zipfile.ZipFile(p) as z, z.open('docProps/core.xml') as f:
+                    xml=f.read(64001)
+                    if len(xml)<=64000 and b'<!DOCTYPE' not in xml.upper():
+                        root=ElementTree.fromstring(xml)
+                        for key,field in [('titre','title'),('sujet','subject')]:
+                            value=root.findtext('{*}'+field)
+                            if value: m[key]=value[:180]
+            except (KeyError,zipfile.BadZipFile,ElementTree.ParseError): pass
         text_file=ext in ('txt','csv','md','rtf') and opt.get('text',True)
         with p.open('rb') as f: buffer=f.read(64000 if text_file else 16)
         head=buffer[:16]
@@ -101,6 +111,8 @@ def inspect_file(p,opt):
             with warnings.catch_warnings(),Image.open(p) as im:
                 m['dimensions']='%d × %d'%im.size
                 ex=im.getexif()
+                for key,tag in [('marque',271),('appareil',272),('titre',270)]:
+                    if ex.get(tag): m[key]=str(ex[tag])[:180]
                 d=date_in(str(ex.get_ifd(34665).get(36867) or ex.get(306,'')))
                 if d: m.update(date=d,source='EXIF')
                 if im.width*im.height<24000000:
@@ -110,7 +122,8 @@ def inspect_file(p,opt):
             import json
             data=json.loads(run('ffprobe','-v','error','-protocol_whitelist','file','-show_format','-show_streams','-of','json',p))
             fmt=data['format']
-            tags=fmt.get('tags',{})
+            tags={k.lower():v for k,v in fmt.get('tags',{}).items()}
+            m.update(titre=tags.get('title',''),genre=tags.get('genre',''),année=tags.get('date',''))
             m.update(artiste=tags.get('artist',''),album=tags.get('album',''),durée=fmt.get('duration',''))
             for v in data['streams']:
                 if 'width' in v: m['dimensions']=f"{v['width']} × {v['height']}"

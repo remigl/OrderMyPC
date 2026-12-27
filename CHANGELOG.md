@@ -1,5 +1,13 @@
 # Versions
 
+## 0.2.0 — Tri par IA locale
+
+- Préréglages Qwen 2.5 7B et Ministral 3 (8B), installation facultative via Ollama.
+- Analyse par lots avec Ollama ou LM Studio sur 127.0.0.1. Retrait des serveurs distants et de la saisie des clés.
+- Nom, métadonnées Office, EXIF et multimédia, extrait facultatif. Aperçu des données par fichier.
+- Catégories contrôlées, seuil de confiance, indices et année de classement avec sa source.
+- Simulation des dossiers proposés et renommage facultatif. Conservation du nom original par défaut.
+
 ## 0.1.0 — 27 décembre 2026
 
 Première version Windows de SmartSorter dans OrderMyPC.

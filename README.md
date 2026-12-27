@@ -1,6 +1,10 @@
 # SmartSorter · OrderMyPC
 
-Version 0.1.0 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+Version 0.2.0 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+
+## Tri par IA locale
+
+Ollama et LM Studio sont les deux serveurs locaux pris en charge. Deux préréglages Ollama sont proposés, Qwen 2.5 7B et **Ministral 3 (8B)**. Le bouton d’installation demande confirmation avant de télécharger le modèle choisi. Le modèle se charge depuis votre PC. SmartSorter analyse les noms et métadonnées en lot, sans extrait par défaut. Les propositions passent par un aperçu en simulation. Voir le [guide du tri local](IA.md).
 
 ## Démarrage
 

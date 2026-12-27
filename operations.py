@@ -29,6 +29,12 @@ def render(r,i,opt):
         compteur=f'{i:03d}',extension=p.suffix[1:],heure=datetime.fromtimestamp(r['mtime']/1e9).strftime('%H-%M'))
     for key in ('emetteur','objet','reference','sous_categorie','artiste','album','type_document'):
         values[key]=m.get(key) or 'À vérifier'
+    if '{categorie_ia}' in opt.get('tree','') or '{annee_ia}' in opt.get('tree','') or '{nom_ia}' in opt.get('name',''):
+        proposal=opt.get('ai',{}).get(r['path'])
+        if not proposal or proposal['stamp']!=r['stamp']: raise ValueError('Relancez le tri IA pour cette sélection.')
+        values['annee_ia']=proposal['annee']
+        values['categorie_ia']=clean(proposal['categorie'])
+        values['nom_ia']=clean(proposal['nom_propose'].removesuffix(p.suffix) or p.stem)
     def expand(s):
         return clean(re.sub(r'\{(\w+)\}',lambda x: str(values[x[1]]),s))
     template=opt.get('tree',DEFAULT)

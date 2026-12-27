@@ -13,7 +13,7 @@ Ce dépôt initialement vide cible Windows x64. L’environnement de développem
 | indexer.py | Parcours itératif multi-racines, filtrage, index SQLite, empreintes et groupes |
 | documents.py | Signature de format, métadonnées, lecture bornée, OCR optionnel, analyse sans IA |
 | operations.py | Modèles, règles, validation, conflits, transferts, journal, récupération et opérations inverses |
-| intelligence.py | Classification HTTP explicite, schéma, masquage, comparaison perceptuelle |
+| intelligence.py | Modèle sur boucle locale, schéma JSON, cache des propositions, comparaison perceptuelle |
 | Launcher.cs et build.py | Paquet autonome et installation par utilisateur |
 
 ## Index et exécution

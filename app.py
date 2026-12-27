@@ -91,7 +91,7 @@ class Window(QMainWindow):
         except (ValueError,OSError):
             self.prefs={}
             self.cfg=self.home/'preferences-recuperees.json'
-        self.setWindowTitle('SmartSorter  •  OrderMyPC')
+        self.setWindowTitle('SmartSorter 0.2.0  •  OrderMyPC')
         self.resize(1240,790)
         self.setAcceptDrops(True)
         self.setMinimumSize(980,670)
@@ -99,8 +99,6 @@ class Window(QMainWindow):
         self.offset=0
         self.marked=set()
         self.manual={}
-        self.aiSource=None
-        self.suggestion=None
         self.filters=''
         self.results=[]
         self.page=QStackedWidget()
@@ -189,6 +187,7 @@ class Window(QMainWindow):
         self.title.setText(NAV[i])
         k={4:2,5:2,6:3,8:2,11:10}.get(i,i)
         self.page.setCurrentWidget(self.views[k].parentWidget())
+        if k==7: self.loadAI()
         if k==0: self.dashboard()
         if k==2:
             self.filters={4:'dup=1',5:"similar<>''",8:"size=0 OR size>=1073741824 OR ext IN ('tmp','bak','part','msi','exe') OR status LIKE 'À vérifier%' OR mtime < (strftime('%s','now','-2 years')*1000000000)"}.get(i,'')
@@ -200,6 +199,8 @@ class Window(QMainWindow):
             self.comparison.setVisible(i==5)
             self.refresh()
         if k==3:
+            if '{categorie_ia}' in self.tree.currentText(): self.tree.setEditText(DEFAULT)
+            if '{nom_ia}' in self.naming.currentText(): self.naming.setEditText('{nom_original}')
             self.mode.setCurrentIndex(3 if i==6 else 0)
             self.items=[]
             self.frozen=None
@@ -233,6 +234,9 @@ class Window(QMainWindow):
         self.job.finished.connect(finish)
         self.job.start()
     def progress(self,step,count):
+        if step.startswith('Téléchargement de '):
+            self.status.setText(f'{step} • {count} % du composant')
+            return
         dt=time.monotonic()-self.started
         self.status.setText(f'{step}   •   {count} fichiers   •   {count/max(.01,dt):.0f}/s   •   {dt:.0f} s')
     def toggle(self):
@@ -317,8 +321,11 @@ class Window(QMainWindow):
         self.last=time.monotonic()
         self.marked.clear()
         self.manual.clear()
-        self.aiSource=None
-        self.suggestion=None
+        self.aiPlan={}
+        self.aiResults={}
+        self.aiOffset=0
+        self.aiPaths=[]
+        self.drawAI()
         def done(errors):
             self.go(0 if auto else 2)
             if errors: self.info(f'{len(errors)} remarques\n'+'\n'.join(errors[:12]))
@@ -414,7 +421,7 @@ class Window(QMainWindow):
         self.count=QLabel()
         v.addWidget(row(self.count,None,button('‹',lambda:self.refresh(-200)),button('›',lambda:self.refresh(200)),button('Exporter',self.export)))
         self.badge=QLabel()
-        v.addWidget(row(button('Ajouter la sélection',self.mark),button('Tous les résultats',self.markAll),button('Vider',self.clearMarks),self.badge,None,button('Organiser  →',self.organize,True)))
+        v.addWidget(row(button('Ajouter la sélection',self.mark),button('Tous les résultats',self.markAll),button('Vider',self.clearMarks),self.badge,None,button('IA locale',self.openAI),button('Organiser  →',self.organize,True)))
     def focusSearch(self):
         self.go(2)
         self.search.setFocus()
@@ -480,7 +487,7 @@ class Window(QMainWindow):
         menu=QMenu(self)
         menu.addAction('Copier le chemin',lambda:QApplication.clipboard().setText(str(p)))
         menu.addAction('Afficher le dossier',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(guard(p.parent)))))
-        menu.addAction('Préparer un extrait pour l’IA',self.prepareAI)
+        menu.addAction('Analyser la sélection avec l’IA locale',self.prepareAI)
         r=self.results[ids[0]]
         if r['dup']:
             def protect():
@@ -500,6 +507,9 @@ class Window(QMainWindow):
     def clearMarks(self):
         self.marked.clear()
         self.badge.setText('0 retenu')
+    def openAI(self):
+        if not self.marked: self.mark()
+        self.go(7)
     def organize(self):
         if not self.marked: self.mark()
         dup=self.nav.currentRow()==4
@@ -569,10 +579,14 @@ class Window(QMainWindow):
         self.items=[]
         self.frozen=None
     def settingsPlan(self):
-        return dict(prefix=self.prefix.text(),suffix=self.suffix.text(),spaces=self.spaces.text(),length=self.length.value(),mode=self.mode.currentText(),tree=self.tree.currentText(),name=self.naming.currentText(),
+        opt=dict(prefix=self.prefix.text(),suffix=self.suffix.text(),spaces=self.spaces.text(),length=self.length.value(),mode=self.mode.currentText(),tree=self.tree.currentText(),name=self.naming.currentText(),
             keep=self.keep.isChecked(),rules=json.loads(self.rules.toPlainText()),find=self.find.text(),
             replace=self.replace.text(),regex=self.regex.isChecked(),lower=self.lower.isChecked(),
             accents=self.accents.isChecked(),priority=self.priority.text(),keepmode=self.keeper.currentIndex(),target=self.dest.text())
+        if '{categorie_ia}' in opt['tree'] or '{annee_ia}' in opt['tree'] or '{nom_ia}' in opt['name']:
+            opt['ai']=self.aiPlan
+            opt['rules']=[]
+        return opt
     def calculate(self):
         if not self.marked: return self.info("Ajoutez d’abord des fichiers à la sélection dans l’explorateur.")
         opt=self.settingsPlan()
@@ -707,86 +721,195 @@ class Window(QMainWindow):
 
     def setupAI(self):
         v=self.views[7]
+        self.aiResults={}
+        self.aiOffset=0
+        self.aiPaths=[]
         self.provider=combo(list(SERVERS))
-        self.url=QLineEdit(SERVERS['Ollama'])
-        self.provider.currentTextChanged.connect(lambda s:(self.url.setText(SERVERS[s]),self.key.clear(),self.remote.setChecked(False)))
-        self.remote=QCheckBox('Autoriser le serveur distant')
-        self.key=QLineEdit()
-        self.key.setPlaceholderText('Clé API • mémoire uniquement')
-        self.key.setEchoMode(QLineEdit.Password)
-        self.model=combo([])
+        self.port=QSpinBox()
+        self.port.setRange(1,65535)
+        self.port.setValue(11434)
+        self.model=combo(PRESETS)
         self.model.setEditable(True)
-        self.temp=QLineEdit('0.1')
-        self.temp.setMaximumWidth(60)
-        self.tokens=QLineEdit('500')
-        self.tokens.setMaximumWidth(75)
-        self.cost=QDoubleSpinBox()
-        self.cost.setRange(0,10000)
-        self.cost.setDecimals(3)
-        self.limit=QDoubleSpinBox()
-        self.limit.setRange(0,10000)
-        self.limit.setDecimals(3)
-        self.spent=0.
+        self.model.setMinimumWidth(180)
+        self.provider.currentTextChanged.connect(self.changeServer)
+        v.addWidget(row('Sur ce PC',self.provider,'Port',self.port,self.model,button('Actualiser',self.listModels),button('Démarrer Ollama',self.startOllama)))
+        self.installAI=button('Installer le modèle sélectionné',self.pullAI)
+        self.modelNote=QLabel()
+        self.model.currentTextChanged.connect(self.updateModelNote)
+        self.updateModelNote()
+        v.addWidget(row(self.modelNote,None,self.installAI))
+        self.addText=QCheckBox('Inclure un extrait du contenu')
+        self.addText.toggled.connect(self.aiPreview)
+        self.cutoff=QSpinBox()
+        self.cutoff.setRange(0,100)
+        self.cutoff.setValue(80)
+        self.cutoff.setSuffix(' %')
+        self.cutoff.valueChanged.connect(self.drawAI)
+        v.addWidget(row('Nom et métadonnées',self.addText,None,'Seuil de confiance',self.cutoff))
         self.prompt=QPlainTextEdit(PROMPT)
-        self.excerpt=QPlainTextEdit()
-        self.excerpt.setPlaceholderText('Extrait à envoyer • choisissez un document par clic droit dans l’explorateur.')
-        self.response=QPlainTextEdit()
-        self.response.setReadOnly(True)
-        v.addWidget(row(self.provider,self.url,self.remote))
-        v.addWidget(row(self.key,self.model,button('Lister les modèles',lambda:self.ask(True))))
-        v.addWidget(row('Consigne système',None,'Température',self.temp,'Jetons maximum',self.tokens))
-        v.addWidget(row('Tarif maximal €/million de jetons',self.cost,'Budget de session € (0 = sans plafond)',self.limit))
+        self.prompt.setMaximumHeight(90)
+        self.prompt.hide()
+        self.advanced=QCheckBox('Modifier la consigne')
+        self.advanced.toggled.connect(self.prompt.setVisible)
+        self.aiCount=QLabel()
+        v.addWidget(row(self.aiCount,button('‹',lambda:self.aiPage(-200)),button('›',lambda:self.aiPage(200)),None,self.advanced,button('Analyser localement',self.runAI,True)))
         v.addWidget(self.prompt)
-        v.addWidget(row('Données transmises en plus de la consigne',None,button('Masquer courriels et numéros',lambda:self.excerpt.setPlainText(mask(self.excerpt.toPlainText())))))
-        v.addWidget(self.excerpt)
-        v.addWidget(row('Suggestion uniquement • aucun déplacement',None,button('Analyser cet extrait',self.ask,True)))
-        v.addWidget(self.response)
-        self.useAI=button('Préparer le renommage du document source',self.acceptAI)
-        self.useAI.setEnabled(False)
-        v.addWidget(self.useAI)
-        self.excerpt.textChanged.connect(lambda:self.useAI.setEnabled(False))
-        self.url.textEdited.connect(lambda:(self.remote.setChecked(False),self.key.clear()))
-    def acceptAI(self):
-        if not self.suggestion or not self.aiSource: return
-        p=Path(self.aiSource)
-        proposal=self.suggestion['nom_propose']
-        if not proposal: return self.info('Aucun nom proposé.')
-        if not self.confirm(f'Préparer un aperçu pour {p.name} ?\n{proposal}'): return
-        self.marked={self.aiSource}
-        self.go(6)
-        name=proposal.removesuffix(p.suffix)
-        self.naming.setEditText(clean(name).replace('{','(').replace('}',')'))
-        for field in [self.prefix,self.suffix,self.find,self.replace,self.spaces]: field.clear()
-        self.calculate()
+        self.aiTable=table(['Fichier','Catégorie proposée','Confiance','Nom suggéré','Année et source','Indices'])
+        for col,width in enumerate([175,145,95,160,140,225]): self.aiTable.setColumnWidth(col,width)
+        self.aiTable.itemSelectionChanged.connect(self.aiPreview)
+        self.aiDetails=QPlainTextEdit()
+        self.aiDetails.setReadOnly(True)
+        self.aiDetails.setMaximumHeight(130)
+        v.addWidget(self.aiTable,1)
+        v.addWidget(QLabel('Données du fichier fournies au modèle local • sans chemin complet'))
+        v.addWidget(self.aiDetails)
+        self.renameAI=QCheckBox('Utiliser les noms suggérés')
+        v.addWidget(row(button('← Explorateur',lambda:self.go(2)),self.renameAI,None,button('Simuler le classement',self.useResults,True)))
+        self.aiPlan={}
+        for signal in (self.model.currentTextChanged,self.provider.currentTextChanged,self.port.valueChanged,
+                       self.prompt.textChanged,self.addText.toggled):
+            signal.connect(self.invalidateAI)
+
+    def invalidateAI(self):
+        if self.aiResults:
+            self.aiResults={}
+            self.drawAI()
+
+    def updateModelNote(self):
+        name=self.model.currentText()
+        ollama=self.provider.currentText()=='Ollama'
+        self.installAI.setVisible(ollama and name in PRESETS)
+        self.modelNote.setText({'ministral-3:8b':'Ministral 3 (8B) • environ 6 Go','qwen2.5:7b':'Qwen 2.5 (7B) • environ 4,7 Go'}.get(name,'Modèle local') if ollama else 'Chargez le modèle dans LM Studio.')
+
+    def pullAI(self):
+        cfg=self.aiConfig()
+        if not self.confirm(f"Télécharger {cfg['model']} via Ollama depuis son registre ? Seul le modèle est demandé, sans données de fichiers. Une connexion Internet est nécessaire."): return
+        def done(available):
+            self.showModels(available)
+            self.status.setText('Modèle disponible sur ce PC • '+cfg['model'])
+        self.start(lambda ctl:install_model(cfg,ctl),done)
+
+    def changeServer(self,s):
+        self.port.setValue(11434 if s=='Ollama' else 1234)
+        self.model.clear()
+        if s=='Ollama': self.model.addItems(PRESETS)
+
+    def aiConfig(self):
+        return dict(provider=self.provider.currentText(),port=self.port.value(),model=self.model.currentText().strip(),
+                    prompt=self.prompt.toPlainText(),categories=CATEGORIES,text=self.addText.isChecked())
+
+    def startOllama(self):
+        import subprocess
+        exe=Path.home()/'AppData'/'Local'/'Programs'/'Ollama'/'ollama.exe'
+        if not exe.is_file():
+            return self.info('Ouvrez Ollama depuis le menu Démarrer, puis cliquez sur Actualiser.')
+        self.provider.setCurrentText('Ollama')
+        cfg=self.aiConfig()
+        def launch(ctl):
+            try: return models(cfg)
+            except ConnectionError: pass
+            env=dict(os.environ,OLLAMA_HOST='127.0.0.1:'+str(cfg['port']),OLLAMA_NO_CLOUD='1')
+            proc=subprocess.Popen([str(exe),'serve'],cwd=exe.parent,env=env,creationflags=subprocess.CREATE_NO_WINDOW,
+                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            for _ in range(40):
+                ctl.check()
+                time.sleep(.5)
+                try: return models(cfg)
+                except ConnectionError:
+                    if proc.poll() is not None: break
+            raise ValueError('Impossible de joindre Ollama. Vérifiez le port et cliquez sur Actualiser.')
+        self.start(launch,self.showModels)
+
+    def showModels(self,available):
+        old=self.model.currentText()
+        choices=list(available)
+        if self.provider.currentText()=='Ollama':
+            choices.extend(name for name in PRESETS if name not in available)
+        self.model.clear()
+        self.model.addItems(choices)
+        if old in choices: self.model.setCurrentText(old)
+        self.status.setText('Modèles installés • '+(', '.join(available) or 'aucun'))
+
+    def listModels(self):
+        cfg=self.aiConfig()
+        self.start(lambda ctl:models(cfg),self.showModels)
+
     def prepareAI(self):
-        r=self.results[selected(self.files)[0]]
-        self.aiSource=r['path']
-        self.suggestion=None
-        self.excerpt.setPlainText(json.loads(r['extra']).get('text',''))
-        self.response.clear()
+        self.marked={self.results[i]['path'] for i in selected(self.files)}
         self.go(7)
-    def ask(self,models=False):
-        cfg=dict(provider=self.provider.currentText(),url=self.url.text(),model=self.model.currentText(),temp=self.temp.text(),
-            tokens=self.tokens.text(),remote=self.remote.isChecked(),prompt=self.prompt.toPlainText())
-        text=self.excerpt.toPlainText()
-        if not models and (not text or not cfg['model']): return self.info('Indiquez le modèle et un extrait.')
-        key=self.key.text()
-        if not 1<=int(cfg['tokens'])<=16384 or not 0<=float(cfg['temp'])<=2: return self.info('Paramètres hors limites.')
-        estimate=0. if models else (len((cfg['prompt']+text).encode())+int(cfg['tokens'])+100)*self.cost.value()/1000000
-        if not models and self.limit.value() and (not estimate or self.spent+estimate>self.limit.value()):
-            return self.info('Tarif manquant ou budget estimé dépassé.')
-        warning=f' Estimation prudente {estimate:.5f} € selon le tarif saisi.' if estimate else ''
-        if not self.confirm(('Demander la liste des modèles à ' if models else 'Transmettre cet extrait et la consigne à ')+cfg['url']+' ?\nLa clé saisie sera incluse. Des frais peuvent s’appliquer.'+warning): return
-        self.spent+=estimate
-        def done(result):
-            if models:
-                self.model.clear()
-                self.model.addItems(result)
+
+    def aiPage(self,step):
+        self.aiOffset=max(0,min(self.aiOffset+step,max(0,(len(self.aiPaths)-1)//200*200)))
+        self.drawAI()
+
+    def loadAI(self):
+        self.aiOffset=0
+        self.aiPaths=sorted(self.marked)
+        if not self.aiPaths:
+            self.aiPaths=[r[0] for r in self.c.execute("SELECT path FROM files WHERE links=1 ORDER BY path")]
+        self.drawAI()
+
+    def aiPreview(self):
+        ids=selected(self.aiTable)
+        self.aiDetails.clear()
+        if not ids or ids[0]>=len(self.aiPaths): return
+        path=self.aiPaths[self.aiOffset+ids[0]]
+        r=self.c.execute('SELECT * FROM files WHERE path=?',(path,)).fetchone()
+        if r: self.aiDetails.setPlainText(json.dumps(json.loads(evidence(r,self.addText.isChecked())),ensure_ascii=False,indent=2))
+
+    def eligible(self,p):
+        item=self.aiResults.get(p)
+        return bool(item and item['categorie']!='À vérifier' and item['confiance']*100>=self.cutoff.value())
+
+    def drawAI(self):
+        data=[]
+        if not hasattr(self,'aiTable'): return
+        self.aiTable.blockSignals(True)
+        visible=self.aiPaths[self.aiOffset:self.aiOffset+200]
+        for p in visible:
+            item=self.aiResults.get(p)
+            if not item: data.append((Path(p).name,'En attente','','','',''))
             else:
-                self.suggestion=result
-                self.response.setPlainText(json.dumps(result,ensure_ascii=False,indent=2))
-                self.useAI.setEnabled(bool(self.aiSource and result['nom_propose']))
-        self.work(lambda c,ctl:request(cfg,key) if models else classify(c,cfg,key,text),done)
+                category=item['categorie'] if self.eligible(p) else 'À vérifier • '+item['categorie']
+                data.append((Path(p).name,category,f"{item['confiance']:.0%}",item['nom_propose'],f"{item.get('annee','')} {item.get('source','')}",item['indices']))
+        fill(self.aiTable,data)
+        for i,p in enumerate(visible): self.aiTable.item(i,0).setToolTip(p)
+        self.aiTable.blockSignals(False)
+        scope='sélection' if self.marked else 'inventaire'
+        self.aiCount.setText(f'{scope.capitalize()} • {self.aiOffset+int(bool(data))}–{self.aiOffset+len(data)}/{len(self.aiPaths)} • {sum(self.eligible(p) for p in self.aiPaths)} retenus')
+        if data: self.aiTable.selectRow(0)
+        else: self.aiDetails.clear()
+
+    def runAI(self):
+        if not self.aiPaths: return self.info('Lancez une analyse de dossiers au préalable.')
+        cfg=self.aiConfig()
+        if not cfg['model']: return self.info('Choisissez un modèle installé.')
+        fields='noms et métadonnées' + (' et extraits' if cfg['text'] else '')
+        if not self.confirm(f"Analyser {len(self.aiPaths)} fichiers avec {cfg['model']} sur {endpoint(cfg)} ?\nDonnées : {fields}.\nAucun déplacement."): return
+        paths=self.aiPaths[:]
+        self.aiResults={}
+        self.drawAI()
+        def done(results):
+            self.aiResults=results
+            self.drawAI()
+        self.work(lambda c,ctl:batch(c,ctl,cfg,paths),done)
+
+    def useResults(self):
+        usable={p:self.aiResults[p] for p in self.aiPaths if self.eligible(p)}
+        if not usable: return self.info('Aucune proposition au-dessus du seuil. Analysez les fichiers ou vérifiez les résultats.')
+        self.aiPlan=usable
+        self.marked=set(usable)
+        self.go(3)
+        self.tree.setEditText('{categorie_ia}/{annee_ia}')
+        self.naming.setEditText('{nom_ia}' if self.renameAI.isChecked() else '{nom_original}')
+        self.keep.setChecked(False)
+        self.lower.setChecked(False)
+        self.accents.setChecked(False)
+        self.length.setValue(180)
+        for field in [self.prefix,self.suffix,self.find,self.replace,self.spaces]: field.clear()
+        self.summary.setText(f'{len(usable)} fichiers • choisissez la destination puis calculez l’aperçu.')
+
+
 
 def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)

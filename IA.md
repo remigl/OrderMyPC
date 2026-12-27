@@ -1,12 +1,29 @@
-# Analyse IA facultative
+# Tri par modèle local • 0.2.0
 
-Aucun appel n’est déclenché par l’inventaire. Le classement par mots-clés, les règles, les dates et les modèles fonctionnent indépendamment.
+## Configuration
 
-1. Démarrer un serveur local compatible. Pour Ollama, choisir http://127.0.0.1:11434/v1. Pour LM Studio, charger un modèle, activer son serveur et vérifier http://127.0.0.1:1234/v1. Adapter le port si nécessaire.
-2. Dans Analyse IA, sélectionner le fournisseur puis Lister les modèles. Pour un serveur sans cette fonction, renseigner l’identifiant manuellement.
-3. Pour un service distant, choisir le fournisseur, vérifier l’hôte HTTPS, saisir une clé et cocher l’autorisation. Un endpoint compatible doit accepter /models et /chat/completions sous l’adresse de base. Anthropic utilise /messages. Une clé est transmise au serveur choisi, y compris pour la liste de modèles. Elle reste seulement en mémoire. La changer à chaque changement d’hôte.
-4. Dans l’explorateur, utiliser le clic droit pour préparer un extrait. Vérifier et éditer l’extrait et la consigne. Le masquage de motifs ne garantit pas l’anonymat. Ne jamais envoyer de données confidentielles sans autorisation. L’extrait complet et la consigne visible partent seulement après confirmation.
-5. Le tarif saisi par million de jetons sert à estimer une réserve à partir de la longueur UTF-8 et du plafond de sortie. Le budget, remis à zéro au démarrage, inclut les tentatives et les recherches en cache. Ce calcul indicatif ne contrôle pas la facturation du fournisseur. Configurer aussi des limites auprès de celui-ci.
-6. Examiner le JSON. La confiance est déclarative. Le modèle ne peut appeler aucune fonction de fichiers. Le nom proposé est repris dans un aperçu uniquement sur demande. Vérifier que l’extrait correspond encore à la source initiale après toute édition.
+SmartSorter contacte uniquement 127.0.0.1. Les anciens fournisseurs distants, clés API, réglages de facturation et URL libres ont été retirés. Aucun modèle n’est inclus dans les paquets Windows. Il faut un serveur et un modèle déjà installés sur le PC.
 
-Les réponses doivent respecter exactement les champs et types indiqués dans la consigne. Les modèles qui ajoutent des balises Markdown ou des champs sont refusés. Une requête à la fois, délai réseau de 60 s. Une empreinte de la configuration, de la consigne et de l’extrait permet de réutiliser le résultat. Les extraits et résultats restent dans la base locale. Aucune connexion à un fournisseur réel n’a été utilisée pour les tests.
+- **Ollama** — le modèle proposé est qwen2.5:7b. Dans Analyse IA, cliquez sur Démarrer Ollama si nécessaire, ou ouvrez Ollama depuis Windows puis cliquez sur Actualiser. Le port par défaut est 11434. Un serveur lancé par le bouton reste disponible après fermeture et reçoit OLLAMA_NO_CLOUD=1. Les modèles annoncés distants sont refusés.
+- **LM Studio** — chargez un modèle local compatible avec le format de réponse JSON structuré puis démarrez le serveur local sur le port 1234. Cliquez sur Actualiser. Ce fournisseur n’a pas été vérifié avec un modèle réel.
+
+### Utiliser Ministral 3 (8B)
+
+Dans Analyse IA, choisissez Ollama puis Démarrer Ollama. Choisissez **ministral-3:8b**. Si le modèle manque, cliquez sur Installer le modèle sélectionné et confirmez le téléchargement depuis le registre Ollama (environ 6 Go). Autre méthode, exécutez `ollama pull ministral-3:8b` puis Actualiser. La liste propose les deux préréglages même s’ils ne sont pas encore installés. Après téléchargement, le tri s’effectue localement et sans clé API. La sélection du modèle est vérifiée avant le traitement du lot.
+
+[Modèle officiel Ollama](https://ollama.com/library/ministral-3:8b)
+
+Aucun téléchargement automatique. Utilisez un serveur local de confiance. SmartSorter bloque les redirections HTTP et les proxys système pour ses appels IA. Il ne contrôle pas les autres programmes, notamment le comportement interne d’un serveur tiers.
+
+## Analyser et classer
+
+1. Lancez une nouvelle analyse des dossiers. Pour les métadonnées audio et vidéo, activez Médias avec ffprobe installé. Les données EXIF et les propriétés Office XML sont lues sans cette option.
+2. Dans l’explorateur, sélectionnez des lignes puis choisissez IA locale. Pour plusieurs pages, utilisez Ajouter la sélection ou Tous les résultats. Le clic droit remplace la sélection par les lignes surlignées. Ouvrir directement Analyse IA sans sélection propose l’inventaire hors liens physiques.
+3. Vérifiez le nombre de fichiers, le modèle et les données de chaque ligne. Les noms complets, extensions, tailles, dates et métadonnées disponibles sont inclus. Un titre Office, un appareil photo, un artiste ou un album peuvent fournir des indices même si le nom est générique. Les chemins complets et les empreintes sont exclus de la requête.
+4. Le texte extrait reste exclu par défaut. Cocher Inclure un extrait ajoute jusqu’à 2 500 caractères du texte déjà indexé. Ce réglage est distinct de la lecture locale. Pour désactiver aussi l’extraction lors de l’inventaire, mettre text à false dans les paramètres JSON et ne pas activer l’OCR.
+5. Cliquez sur Analyser localement puis confirmez. Les fichiers sont traités l’un après l’autre. Pause et arrêt prennent effet entre les requêtes. En cas d’interruption, relancez le même lot pour réutiliser les réponses validées dans SQLite. Le cache dépend des données, du modèle et de la consigne.
+6. Examinez les indices. Le seuil initial est de 80 %. La confiance déclarée par un modèle reste indicative. Une catégorie hors liste, une réponse invalide ou un résultat incertain ne déclenche aucun déplacement.
+7. Cliquez sur Simuler le classement. Le modèle de dossiers proposé est {categorie_ia}/{annee_ia}. L’année et sa source sont affichées. Les dates EXIF, d’enregistrement ou du nom sont privilégiées, puis une année unique dans le nom ou les métadonnées, puis la date de fichier. Vérifiez les nombres ambigus. Les règles personnalisées sont suspendues pour les modèles IA. Les noms restent inchangés sauf si vous cochez Utiliser les noms suggérés. L’extension d’origine est conservée.
+8. Choisissez une destination et calculez l’aperçu. Retirez les lignes indésirables. Pour appliquer, choisissez Copie ou Déplacement et recalculez l’aperçu. La confirmation finale est obligatoire.
+
+L’IA ne commande aucune opération sur le disque. Les réponses et l’index restent dans la base de données locale non chiffrée. Les modèles peuvent se tromper, même avec une confiance élevée. Conservez une sauvegarde indépendante.

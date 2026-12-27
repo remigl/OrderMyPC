@@ -12,7 +12,7 @@ Pause et Arrêter agissent entre les étapes. Un extracteur déjà lancé peut t
 
 Cliquer sur un rectangle ou double-cliquer sur un groupe du tableau de bord. Le classement des dossiers additionne les fichiers directement contenus. Les dossiers vides se consultent séparément. Ctrl+F ouvre la recherche. Combiner catégorie, mois et texte, puis appuyer sur Entrée. Les pages affichent 200 lignes. Cliquer sur un en-tête de séparation et le faire glisser pour modifier la largeur.
 
-Sélectionner des lignes avec Ctrl ou Maj puis utiliser Ajouter la sélection. Tous les résultats inclut les autres pages filtrées. Vider efface toute la sélection. Le clic droit permet notamment de copier le chemin, de retirer des lignes ou de préparer une analyse IA. Les exports contiennent des chemins et éventuellement du texte confidentiel. Choisir un nouveau nom.
+Sélectionner des lignes avec Ctrl ou Maj puis utiliser Ajouter la sélection. Tous les résultats inclut les autres pages filtrées. Vider efface toute la sélection. Le clic droit permet notamment de copier le chemin, de retirer des lignes ou de préparer le [tri local des noms et métadonnées](IA.md). Les exports contiennent des chemins et éventuellement du texte confidentiel. Choisir un nouveau nom.
 
 Dans Doublons, chaque ligne appartient à un groupe confirmé par SHA-256. Le nombre « En double » inclut les originaux. Le gain potentiel les exclut. Choisir par clic droit un exemplaire à conserver ou utiliser une règle de conservation. Une seule copie sélectionnée peut ne produire aucune proposition si elle est l’original préféré. La quarantaine déplace les copies dans « Quarantaine SmartSorter » sous la cible choisie. Elle ne libère pas d’espace sur le même disque. Il n’existe pas de purge automatique.
 
@@ -50,7 +50,7 @@ Après un plantage, utiliser Vérifier les interruptions. L’application compar
 
 Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
 
-Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.1.0. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.0. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
 
 ## Extracteurs facultatifs
 

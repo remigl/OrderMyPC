@@ -11,7 +11,7 @@ static class SmartSorter {
             bool test=Array.IndexOf(args,"--smoke")>=0;
 #if SETUP
             string dest=test ? Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString()) :
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","SmartSorter","0.1.0");
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","SmartSorter","0.2.0");
             if(Directory.Exists(dest)) throw new IOException("Ce dossier existe déjà. Déplacez-le avant de réinstaller : "+dest);
             if(!test && MessageBox.Show("Installer SmartSorter dans "+dest+" et créer un raccourci dans le menu Démarrer ?","SmartSorter",MessageBoxButtons.YesNo)!=DialogResult.Yes) return 0;
             Directory.CreateDirectory(dest);
@@ -27,7 +27,7 @@ static class SmartSorter {
                 return result;
             }
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            string link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"SmartSorter.lnk");
+            string link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"SmartSorter 0.2.0.lnk");
             if(!File.Exists(link)){
                 dynamic sc=shell.CreateShortcut(link);
                 sc.TargetPath=exe;
