@@ -1,5 +1,9 @@
 # Architecture de SmartSorter
 
+## Nettoyage
+
+L’inventaire par extension réutilise le parcours protégé avec une base SQLite en mémoire, sans enrichissement documentaire ni détection des doublons. Les opérations de nettoyage utilisent le journal principal et un sous-dossier aléatoire par fichier. La table cleanup_receipts associe chaque déplacement à son chemin et son empreinte de système de fichiers. La purge compare le journal, cette empreinte et le SHA-256 avant suppression. Le mode Quarantaine des doublons garde ses propres contraintes.
+
 ## Unité de rangement
 
 ensembles.py cherche des couples de noms complémentaires, des volumes et des références locales dans les 128 premiers Kio de certains fichiers textuels, indépendamment de l’extraction documentaire. Le scan transmet le groupe aux descendants. Le plan compare la sélection et les empreintes de l’index à l’arborescence réelle. Le journal conserve une action par ensemble et une empreinte SHA-256 du contenu et des chemins relatifs. Sous Windows, le renommage du dossier final refuse une cible existante. Une copie passe par un dossier temporaire vérifié. L’annulation refuse une arborescence modifiée.

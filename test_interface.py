@@ -300,3 +300,57 @@ class Interface(unittest.TestCase):
                 w.deleteLater()
                 QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
                 self.app.processEvents()
+
+    def test_cleanup_ui(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
+            p=Path(t)
+            src=p/'sources'
+            src.mkdir()
+            (src/'test.tmp').write_bytes(b'tmp')
+            (src/'note.txt').write_bytes(b'garder')
+            linked=src/'film'
+            linked.mkdir()
+            for name in ('film.mkv','film.srt','test.tmp'): (linked/name).touch()
+            w=Window(p/'prefs')
+            errors=[]
+            w.info=errors.append
+            def wait():
+                limit=time.monotonic()+15
+                while w.job and time.monotonic()<limit:
+                    self.app.processEvents()
+                    time.sleep(.01)
+                self.assertIsNone(w.job)
+                self.assertFalse(errors,errors)
+            try:
+                w.show()
+                w.go(8)
+                w.cleanRoot.setText(str(src))
+                w.listCleanup()
+                wait()
+                self.assertEqual(len(w.cleanRows),5)
+                self.assertFalse(w.countCleanup())
+                w.cleanFilter.setText('.TMP')
+                self.assertEqual(w.cleanTree.topLevelItemCount(),1)
+                group=w.cleanTree.topLevelItem(0)
+                self.assertEqual(group.child(0).text(1),'2')
+                group.setCheckState(0,Qt.Checked)
+                self.assertEqual([r['path'] for r in w.countCleanup()],[str(src/'test.tmp')])
+                w.cleanupDialog=lambda *args:False
+                w.reviewCleanup()
+                self.assertTrue((src/'test.tmp').exists())
+                w.cleanupDialog=lambda *args:True
+                w.reviewCleanup()
+                wait()
+                self.assertEqual(w.nav.currentRow(),11)
+                self.assertEqual(len(w.events),1)
+                self.assertTrue((linked/'test.tmp').exists())
+                self.assertTrue((src/'note.txt').exists())
+                w.logs.selectRow(0)
+                w.purgeCleanup()
+                wait()
+                self.assertFalse(w.events)
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()

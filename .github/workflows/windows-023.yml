@@ -1,4 +1,4 @@
-name: SmartSorter Windows 0.2.3
+name: SmartSorter Windows 0.2.4
 on:
   push:
     branches: [main]
@@ -23,7 +23,7 @@ jobs:
       - run: python build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartSorter-0.2.3-Windows
+          name: SmartSorter-0.2.4-Windows
           path: dist/SmartSorter-*
           if-no-files-found: error
   release:
@@ -35,13 +35,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: SmartSorter-0.2.3-Windows
+          name: SmartSorter-0.2.4-Windows
       - name: Publier après validation
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum SmartSorter-Setup.exe SmartSorter-Portable.zip
-          gh release create v0.2.3 SmartSorter-Setup.exe SmartSorter-Portable.zip \
+          gh release create v0.2.4 SmartSorter-Setup.exe SmartSorter-Portable.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "SmartSorter v0.2.3 — Copie filtrée par date" \
-            --notes "Dans Nouvelle analyse, choisissez vos dossiers, les extensions et la période. Préparez une copie par année, mois et type, puis vérifiez les destinations avant confirmation. Les dossiers liés incomplets sont signalés et ignorés."
+            --title "SmartSorter v0.2.4 — Nettoyage par type et extension" \
+            --notes "Nettoyage permet de lister un dossier par type et extension, de vérifier les chemins et de mettre la sélection en quarantaine. La suppression définitive exige une seconde confirmation. Les fichiers liés restent protégés."

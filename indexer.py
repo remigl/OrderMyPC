@@ -59,6 +59,7 @@ def connect(db):
     CREATE TABLE IF NOT EXISTS folders(path TEXT PRIMARY KEY,empty INTEGER);
     CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY,session TEXT,at TEXT,action TEXT,
     src TEXT,dst TEXT,sha TEXT,state TEXT,error TEXT);
+    CREATE TABLE IF NOT EXISTS cleanup_receipts(log_id INTEGER PRIMARY KEY,dst TEXT NOT NULL,stamp TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS ai(id TEXT PRIMARY KEY,result TEXT);
     """)
     return c
@@ -150,7 +151,8 @@ def scan(db,roots,opt,ctl):
         todo.append((p,p,None))
     if not todo: raise ValueError("Ajoutez un dossier")
     todo.sort(key=lambda t:len(t[0].parts),reverse=True)
-    c=connect(db)
+    inventory=opt.get("inventory")
+    c=connect(db if inventory is None else ":memory:")
     c.execute("CREATE TEMP TABLE found(path TEXT PRIMARY KEY)")
     c.execute("DELETE FROM folders")
     try:
@@ -194,7 +196,9 @@ def scan(db,roots,opt,ctl):
                     path=str(p)
                     sig=stamp(s)
                     old=c.execute("SELECT * FROM files WHERE path=? AND stamp=?",(path,sig)).fetchone()
-                    meta=json.loads(old['extra']) if old and 'création' in json.loads(old['extra']) and json.loads(old['extra']).get('options')==opt.get('extract',{}) else inspect_file(p,opt.get('extract',{}))
+                    if inventory is not None: meta={}
+                    else:
+                        meta=json.loads(old['extra']) if old and 'création' in json.loads(old['extra']) and json.loads(old['extra']).get('options')==opt.get('extract',{}) else inspect_file(p,opt.get('extract',{}))
                     meta['création']=datetime.fromtimestamp(getattr(s,'st_birthtime',s.st_ctime)).isoformat(timespec='seconds')
                     meta.pop('ensemble',None)
                     meta.pop('tri',None)
@@ -218,6 +222,9 @@ def scan(db,roots,opt,ctl):
         c.execute('DELETE FROM files WHERE path NOT IN (SELECT path FROM found)')
         ctl.check()
         c.commit()
+        if inventory is not None:
+            inventory.extend(c.execute('SELECT * FROM files ORDER BY kind,ext,path'))
+            return errors
         duplicates(c,ctl,opt.get('workers',2))
         if opt.get('hybrid'):
             from intelligence import classify_scan

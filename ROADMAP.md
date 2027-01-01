@@ -1,5 +1,9 @@
 # SmartSorter • Plan de développement
 
+## Version 0.2.4
+
+Nettoyage sélectif par type, extension et fichier. Tests synthétiques du choix par groupe, de l’annulation, des dépendances, de la restauration et de la suppression confirmée. L’inventaire de nettoyage reste en mémoire pendant la consultation.
+
 ## Version 0.2.3
 
 Copie filtrée par période avec sélection des extensions et aperçu année/mois/type. Tests synthétiques des bornes, de la date de création, de la préservation des sources, des collisions, des ensembles et du parcours Qt.

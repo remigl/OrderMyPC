@@ -91,7 +91,7 @@ class Window(QMainWindow):
         except (ValueError,OSError):
             self.prefs={}
             self.cfg=self.home/'preferences-recuperees.json'
-        self.setWindowTitle('SmartSorter 0.2.1  •  OrderMyPC')
+        self.setWindowTitle('SmartSorter 0.2.4  •  OrderMyPC')
         self.resize(1240,790)
         self.setAcceptDrops(True)
         self.setMinimumSize(980,670)
@@ -137,7 +137,7 @@ class Window(QMainWindow):
         main.addWidget(row(self.status,None,self.busy,self.pause,self.stop))
         self.setCentralWidget(outer)
         self.views={}
-        for i in [0,1,2,3,7,9,10,12]:
+        for i in [0,1,2,3,7,8,9,10,12]:
             panel=QWidget()
             self.views[i]=QVBoxLayout(panel)
             if i==1:
@@ -151,6 +151,7 @@ class Window(QMainWindow):
         self.setupPlan()
         self.setupSettings()
         self.setupAI()
+        self.setupCleanup()
         self.setupHistory()
         self.styleApp()
         self.nav.currentRowChanged.connect(self.showPage)
@@ -190,12 +191,14 @@ class Window(QMainWindow):
         else: self.nav.setCurrentRow(i)
     def showPage(self,i):
         self.title.setText(NAV[i])
-        k={4:2,5:2,6:3,8:2,11:10}.get(i,i)
+        k={4:2,5:2,6:3,11:10}.get(i,i)
         self.page.setCurrentWidget(self.scanScroll if k==1 else self.views[k].parentWidget())
+        if k==8 and not self.cleanRoot.text() and self.sources():
+            self.cleanRoot.setText(self.sources()[0])
         if k==7: self.loadAI()
         if k==0: self.dashboard()
         if k==2:
-            self.filters={4:'dup=1',5:"similar<>''",8:"size=0 OR size>=1073741824 OR ext IN ('tmp','bak','part','msi','exe') OR status LIKE 'À vérifier%' OR mtime < (strftime('%s','now','-2 years')*1000000000)"}.get(i,'')
+            self.filters={4:'dup=1',5:"similar<>''"}.get(i,'')
             self.search.clear()
             self.ext.clear()
             self.when.clear()
@@ -795,15 +798,205 @@ class Window(QMainWindow):
         self.clearMarks()
         self.go(10)
         if errors: self.info('\n'.join(errors[:10]))
+    def setupCleanup(self):
+        v=self.views[8]
+        self.cleanRoot=QLineEdit()
+        self.cleanRoot.setPlaceholderText('Répertoire à examiner')
+        self.cleanRecursive=QCheckBox('Sous-dossiers')
+        self.cleanRecursive.setChecked(True)
+        def choose():
+            path=QFileDialog.getExistingDirectory(self,'Répertoire à examiner')
+            if path: self.cleanRoot.setText(path)
+        v.addWidget(row(self.cleanRoot,button('Parcourir',choose),self.cleanRecursive,
+                        button('Lister les fichiers',self.listCleanup,True)))
+        self.cleanFilter=QLineEdit()
+        self.cleanFilter.setPlaceholderText('Types ou extensions exacts • Images, tmp, bak, log')
+        self.suggestions=QCheckBox('Suggestions uniquement')
+        self.suggestions.setToolTip('Fichiers vides, anciens, volumineux, installateurs ou extensions tmp, bak, part')
+        v.addWidget(row(self.cleanFilter,self.suggestions,button('Tout décocher',self.clearCleanup)))
+        helpText=QLabel('Dépliez un type puis une extension pour examiner les chemins. Les changements de filtre effacent les coches. Les fichiers liés restent protégés.')
+        helpText.setWordWrap(True)
+        v.addWidget(helpText)
+        self.cleanTree=QTreeWidget()
+        self.cleanTree.setHeaderLabels(['Type / extension / fichier','Nombre','Volume','Modification','Chemin ou protection'])
+        for i,width in enumerate([255,78,95,115]): self.cleanTree.setColumnWidth(i,width)
+        self.cleanTree.setUniformRowHeights(True)
+        self.cleanTree.setAlternatingRowColors(True)
+        v.addWidget(self.cleanTree,1)
+        self.cleanCount=QLabel()
+        self.cleanCount.setWordWrap(True)
+        self.cleanAction=button('Examiner la sélection',self.reviewCleanup,True)
+        v.addWidget(row(self.cleanCount,None,button('Quarantaine',lambda:self.go(11)),self.cleanAction))
+        self.cleanTree.itemChanged.connect(self.cleanupChanged)
+        self.cleanRoot.textChanged.connect(self.resetCleanup)
+        self.cleanRecursive.toggled.connect(self.resetCleanup)
+        self.cleanFilter.textChanged.connect(self.drawCleanup)
+        self.suggestions.toggled.connect(self.drawCleanup)
+        self.resetCleanup()
+
+    def resetCleanup(self):
+        self.cleanRows=[]
+        self.cleanProtected=set()
+        self.drawCleanup()
+
+    def listCleanup(self):
+        raw=self.cleanRoot.text().strip()
+        if not raw or not Path(raw).is_absolute(): return self.info('Choisissez un répertoire existant.')
+        self.resetCleanup()
+        rows=[]
+        options=dict(inventory=rows,recursive=self.cleanRecursive.isChecked(),types=json.loads(self.types.toPlainText()))
+        def done(errors):
+            self.cleanRows=rows
+            self.cleanProtected=protected_roots(self.c)
+            self.drawCleanup()
+            if errors: self.info('Éléments ignorés\n'+'\n'.join(errors[:12]))
+        self.start(lambda ctl:scan(None,[raw],options,ctl),done)
+
+    def drawCleanup(self):
+        terms={x.strip().casefold().lstrip('.') for x in re.split('[,;]',self.cleanFilter.text()) if x.strip()}
+        only=self.suggestions.isChecked()
+        cutoff=(time.time()-730*86400)*1e9
+        tree=self.cleanTree
+        tree.blockSignals(True)
+        tree.clear()
+        self.cleanLeaves=[]
+        groups={}
+        total=locked=volume=0
+        for r in self.cleanRows:
+            ext=r['ext'] or 'Sans extension'
+            if terms and ext.casefold() not in terms and r['kind'].casefold() not in terms: continue
+            if only and not (r['size']==0 or r['size']>=1073741824 or r['ext'] in ('tmp','bak','part','msi','exe') or r['mtime']<cutoff): continue
+            total+=1
+            volume+=r['size']
+            reason=cleanup_reason(r,self.cleanProtected)
+            locked+=bool(reason)
+            parent=tree
+            for key,label in [((r['kind'],),r['kind']),((r['kind'],ext),'.'+ext if r['ext'] else ext)]:
+                if key not in groups:
+                    node=QTreeWidgetItem(parent,[label])
+                    groups[key]=[node,0,0,0]
+                data=groups[key]
+                data[1]+=1
+                data[2]+=r['size']
+                data[3]+=bool(reason)
+                parent=data[0]
+            leaf=QTreeWidgetItem(parent,[r['name'],'',size(r['size']),r['date'],reason or r['path']])
+            leaf.setToolTip(0,r['path'])
+            leaf.setToolTip(4,r['path'])
+            if reason:
+                leaf.setFlags(leaf.flags() & ~Qt.ItemIsUserCheckable)
+            else:
+                leaf.setCheckState(0,Qt.Unchecked)
+                self.cleanLeaves.append((leaf,r))
+        for node,n,b,k in reversed(list(groups.values())):
+            node.setText(1,str(n))
+            node.setText(2,size(b))
+            if k: node.setText(4,f'{k} protégés')
+            if n>k:
+                node.setFlags(node.flags() | Qt.ItemIsUserCheckable)
+                node.setCheckState(0,Qt.Unchecked)
+            else: node.setFlags(node.flags() & ~Qt.ItemIsUserCheckable)
+        tree.expandToDepth(0)
+        tree.blockSignals(False)
+        self.cleanTotal=f'{total} fichiers • {size(volume)} • {locked} protégés'
+        self.countCleanup()
+
+    def cleanupChanged(self,item,column):
+        if column!=0: return
+        tree=self.cleanTree
+        tree.blockSignals(True)
+        def eligible_children(node):
+            for i in range(node.childCount()):
+                child=node.child(i)
+                if child.flags() & Qt.ItemIsUserCheckable: yield child
+        def apply(node,state):
+            for child in eligible_children(node):
+                child.setCheckState(0,state)
+                apply(child,state)
+        try:
+            apply(item,item.checkState(0))
+            parent=item.parent()
+            while parent:
+                states={child.checkState(0) for child in eligible_children(parent)}
+                parent.setCheckState(0,states.pop() if len(states)==1 else Qt.PartiallyChecked)
+                parent=parent.parent()
+        finally: tree.blockSignals(False)
+        self.countCleanup()
+
+    def clearCleanup(self):
+        self.drawCleanup()
+
+    def countCleanup(self):
+        chosen=[r for leaf,r in self.cleanLeaves if leaf.checkState(0)==Qt.Checked]
+        self.cleanCount.setText(self.cleanTotal+f" • {len(chosen)} cochés ({size(sum(r['size'] for r in chosen))})")
+        self.cleanAction.setEnabled(bool(chosen))
+        return chosen
+
+    def reviewCleanup(self):
+        rows=self.countCleanup()
+        if not rows: return
+        root=Path(self.cleanRoot.text().strip())
+        text=f"{len(rows)} fichiers • {size(sum(r['size'] for r in rows))}\nDéplacement restaurable dans {root/VAULT}. Aucun espace libéré avant la suppression définitive."
+        if not self.cleanupDialog(text,[r['path'] for r in rows]): return
+        def run(c,ctl):
+            return execute(c,cleanup_plan(c,root,rows,ctl),ctl)
+        self.resetCleanup()
+        self.clearMarks()
+        def done(errors):
+            self.go(11)
+            if errors: self.info('\n'.join(errors[:10]))
+        self.work(run,done)
+
+    def cleanupDialog(self,text,paths,permanent=False):
+        dlg=QDialog(self)
+        dlg.setWindowTitle('Suppression définitive' if permanent else 'Vérifier la sélection')
+        dlg.resize(740,420)
+        layout=QVBoxLayout(dlg)
+        note=QLabel(text)
+        note.setTextFormat(Qt.PlainText)
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        listing=QPlainTextEdit()
+        listing.setReadOnly(True)
+        listing.setPlainText('\n'.join(paths))
+        layout.addWidget(listing)
+        accept=button('Supprimer définitivement' if permanent else 'Mettre en quarantaine',dlg.accept)
+        accept.setAutoDefault(False)
+        if permanent:
+            verify=QLineEdit()
+            verify.setPlaceholderText('Tapez SUPPRIMER pour activer la suppression')
+            verify.textChanged.connect(lambda s:accept.setEnabled(s=='SUPPRIMER'))
+            accept.setEnabled(False)
+            layout.addWidget(verify)
+        cancel=button('Annuler',dlg.reject)
+        cancel.setDefault(True)
+        layout.addWidget(row(None,cancel,accept))
+        return dlg.exec_()==QDialog.Accepted
+
+    def purgeCleanup(self):
+        rows=[self.events[i] for i in selected(self.logs)]
+        if self.nav.currentRow()!=11 or not rows or any(r['action']!=CLEANUP or r['state']!='Réussi' for r in rows):
+            return self.info('Sélectionnez uniquement des fichiers issus du Nettoyage.')
+        note=f'{len(rows)} fichiers seront supprimés définitivement, sans passer par la corbeille. Aucune restauration possible.'
+        if not self.cleanupDialog(note,[r['src']+'  →  '+r['dst'] for r in rows],True): return
+        def done(errors):
+            self.history()
+            if errors: self.info('\n'.join(errors[:10]))
+        self.work(lambda c,ctl:purge_cleanup(c,rows,ctl),done)
+
     def setupHistory(self):
         v=self.views[10]
         self.logs=table(['Date','Action','État','Origine','Destination','Erreur','Session'])
         self.logs.setColumnWidth(0,170)
         v.addWidget(self.logs)
+        self.purgeButton=button('Supprimer définitivement la sélection de nettoyage',self.purgeCleanup)
+        v.addWidget(self.purgeButton)
         v.addWidget(row(button('Exporter le journal',self.export),button('Vérifier les interruptions',lambda:self.work(recover,self.applied)),None,button('Annuler la session',lambda:self.restore(True)),button('Annuler / Restaurer',self.restore,True)))
     def history(self):
-        sql=" WHERE action='Quarantaine' AND state='Réussi'" if self.nav.currentRow()==11 else ''
-        self.events=list(self.c.execute("SELECT * FROM log"+sql+" ORDER BY id DESC LIMIT 2000"))
+        quarantine=self.nav.currentRow()==11
+        self.purgeButton.setVisible(quarantine)
+        sql=" WHERE action IN ('Quarantaine','Nettoyage') AND state='Réussi'" if quarantine else ''
+        self.events=list(self.c.execute("SELECT * FROM log"+sql+" ORDER BY id DESC"+("" if quarantine else " LIMIT 2000")))
         fill(self.logs,[[r[k] for k in ('at','action','state','src','dst','error','session')] for r in self.events])
     def restore(self,batch=False):
         ids=selected(self.logs)

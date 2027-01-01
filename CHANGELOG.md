@@ -1,5 +1,11 @@
 # Versions
 
+## 0.2.4 - Nettoyage par type et extension
+
+- Inventaire indépendant avec volumes, chemins et sélection à trois niveaux.
+- Mise en quarantaine restaurable et suppression définitive séparée, avec vérification de l’identité et du contenu.
+- Correction du numéro de version affiché dans la fenêtre.
+
 ## 0.2.3 - Copie par année, mois et type
 
 - Filtrage par création, modification ou date la plus récente. Calendrier avec bornes inclusives ou début strict.

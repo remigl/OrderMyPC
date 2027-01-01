@@ -1,8 +1,10 @@
 # SmartSorter · OrderMyPC
 
+**Nettoyage par extension** — Listez un répertoire, comparez les volumes et cochez des types, des extensions ou des fichiers. Les fichiers passent en quarantaine avant toute suppression définitive. Voir le [guide](UTILISATION.md).
+
 **Copie filtrée** — Dans Nouvelle analyse, choisissez une période, des extensions et une destination, puis cliquez sur « Préparer la copie ». Vérifiez les chemins année/mois/type avant confirmation. [Guide](UTILISATION.md)
 
-Version 0.2.3 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+Version 0.2.4 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
 
 **Analyse hybride par défaut.** SmartSorter consulte le modèle local lorsqu’un fichier reste difficile à classer. Le type et le classement sont visibles côte à côte. Le modèle de dossiers par défaut utilise {classement}.
 

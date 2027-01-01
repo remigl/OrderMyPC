@@ -185,7 +185,7 @@ def execute(c,items,ctl):
     for i,t in enumerate(items,1):
         ctl.check()
         action=t['mode']
-        if action not in MODES[1:]: raise ValueError('Simulation sans écriture')
+        if action not in MODES[1:] and action!=CLEANUP: raise ValueError('Simulation sans écriture')
         a,b=Path(t['src']),Path(t['dst'])
         if (action=='Renommage' and a.parent!=b.parent) or a in reserved or not b.is_relative_to(t['base']) or '..' in b.parts: raise ValueError('Plan invalide')
         label=action+' ensemble' if 'ensemble' in t else action
@@ -198,6 +198,10 @@ def execute(c,items,ctl):
                 c.commit()
                 ctl.report(label,i)
                 continue
+            if action==CLEANUP:
+                validate_vault(a,b)
+                if Path(t['base'])!=b.parent.parent.parent or group_of(t['row']):
+                    raise ValueError('Nettoyage non autorisé')
             sig=check_file(a,t['stamp'])
             h=digest(a,check=ctl.check)
             if t['sha'] and h!=t['sha']: raise ValueError('Empreinte modifiée')
@@ -208,6 +212,8 @@ def execute(c,items,ctl):
                 check_file(k,h=h)
                 if k==a or not equal(k,a): raise ValueError('Original non confirmé')
             transfer(a,b,h,sig,action=='Copie')
+            if action==CLEANUP:
+                c.execute('INSERT INTO cleanup_receipts VALUES(?,?,?)',(key,str(b),stamp(b.lstat())))
             c.execute("UPDATE log SET state='Réussi' WHERE id=?",(key,))
             if action!='Copie':
                 c.execute("DELETE FROM files WHERE path=?",(str(a),))
@@ -260,3 +266,79 @@ def recover(c,ctl):
             c.execute("UPDATE log SET state='À vérifier',error=? WHERE id=?",(str(exc),r['id']))
         c.commit()
     return messages
+
+CLEANUP='Nettoyage'
+VAULT='Quarantaine SmartSorter'
+
+def validate_vault(src,dst):
+    vault=dst.parent.parent
+    if (vault.name!=VAULT or not re.fullmatch('[a-f0-9]{32}',dst.parent.name)
+            or not src.is_relative_to(vault.parent) or src.is_relative_to(vault)
+            or src.name!=dst.name or '..' in src.parts):
+        raise ValueError('Chemin de quarantaine invalide')
+    guard(dst)
+
+def protected_roots(c):
+    return {Path(row[0]) for row in c.execute(
+        "SELECT DISTINCT json_extract(extra,'$.ensemble.dossier') FROM files WHERE json_extract(extra,'$.ensemble.dossier') IS NOT NULL")}
+
+def cleanup_reason(r,protected):
+    p=Path(r['path'])
+    if group_of(r) or any(parent in protected for parent in p.parents): return 'Dossier lié'
+    if r['links']!=1: return 'Lien physique'
+    if r['status']=='Lecture impossible': return r['status']
+    if any(part.casefold()==VAULT.casefold() for part in p.parts): return 'Quarantaine'
+    return ''
+
+def cleanup_plan(c,root,rows,ctl):
+    from ensembles import detect
+    root=guard(root)
+    protected=protected_roots(c)
+    checked=set()
+    items=[]
+    for r in rows:
+        ctl.check()
+        p=Path(r['path'])
+        if Path(r['root'])!=root or not p.is_relative_to(root) or cleanup_reason(r,protected):
+            raise ValueError('Fichier protégé ou hors du dossier • '+str(p))
+        check_file(p,r['stamp'])
+        for parent in p.parents:
+            if parent in checked: break
+            if detect(parent,list(os.scandir(parent))):
+                raise ValueError('Dépendance détectée, relancez l’inventaire • '+str(parent))
+            checked.add(parent)
+            if parent==root: break
+        if p.stat().st_dev!=root.stat().st_dev:
+            raise ValueError('Choisissez directement le dossier sur le volume concerné.')
+        target=root/VAULT/uuid.uuid4().hex/p.name
+        validate_vault(p,target)
+        items.append(dict(mode=CLEANUP,base=str(root),src=str(p),dst=str(target),row=r,
+                          stamp=r['stamp'],keeper=None,sha=r['sha'],size=r['size']))
+    return items
+
+def purge_cleanup(c,records,ctl):
+    errors=[]
+    for i,shown in enumerate(records,1):
+        ctl.check()
+        try:
+            r=c.execute("SELECT * FROM log WHERE id=? AND action=? AND state='Réussi'",
+                        (shown['id'],CLEANUP)).fetchone()
+            if not r or not r['sha'] or tuple(r)!=tuple(shown):
+                raise ValueError('Entrée de quarantaine périmée ou non admissible')
+            src,dst=Path(r['src']),Path(r['dst'])
+            validate_vault(src,dst)
+            receipt=c.execute('SELECT stamp FROM cleanup_receipts WHERE log_id=? AND dst=?',
+                              (r['id'],str(dst))).fetchone()
+            if not receipt: raise ValueError('Identité du fichier non confirmée')
+            sig=check_file(dst,receipt[0])
+            if digest(dst,check=ctl.check)!=r['sha']: raise ValueError('Contenu modifié')
+            ctl.check()
+            check_file(dst,sig)
+            dst.unlink()
+            c.execute("UPDATE log SET state='Supprimé',error=? WHERE id=?",
+                      ('Suppression définitive • '+datetime.now().isoformat(timespec='seconds'),r['id']))
+            c.commit()
+        except (OSError,ValueError) as e:
+            errors.append(f"{shown['dst']} • {e}")
+        ctl.report('Suppression définitive',i)
+    return errors
