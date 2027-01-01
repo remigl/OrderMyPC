@@ -120,7 +120,9 @@ def fingerprint(root,ctl=None):
     data=inspect_tree(root,ctl,True)
     return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
 
-def folder_plan(root,members,base,mode,taken,ctl):
+class IncompleteFolder(ValueError): pass
+
+def folder_plan(root,members,base,mode,taken,ctl,chronological=False):
     from indexer import guard
     if mode not in ('Simulation','Copie','Déplacement'):
         raise ValueError('Ensemble protégé : renommage et quarantaine individuels bloqués. Retirez cet ensemble de la sélection.')
@@ -128,10 +130,13 @@ def folder_plan(root,members,base,mode,taken,ctl):
     tree=inspect_tree(root,ctl)
     expected={str(Path(r['path']).relative_to(root)):r['stamp'] for r in members}
     if set(expected)!=set(tree['files']):
-        raise ValueError(f'Ensemble incomplet • {root.name}\n{len(expected)} fichiers retenus sur {len(tree["files"])} détectés. Cliquez sur « Dossier entier ». Si nécessaire, analysez à nouveau sans filtre, sous-dossiers et fichiers cachés inclus.')
+        raise IncompleteFolder(f'Ensemble incomplet • {root.name}\n{len(expected)} fichiers retenus sur {len(tree["files"])} détectés. Cliquez sur « Dossier entier ». Si nécessaire, analysez à nouveau sans filtre, sous-dossiers et fichiers cachés inclus.')
     if tree['files']!=expected: raise ValueError('Ensemble modifié. Relancez l’analyse.')
     from operations import clean
     category=clean(group_of(members[0])['categorie'])
+    if chronological:
+        year,month,_=max(r['date'] for r in members).split('-')
+        category=str(Path(year,month,category))
     parent=guard(base/category)
     dest=parent/root.name
     if dest==root: return None

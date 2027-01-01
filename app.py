@@ -140,7 +140,12 @@ class Window(QMainWindow):
         for i in [0,1,2,3,7,9,10,12]:
             panel=QWidget()
             self.views[i]=QVBoxLayout(panel)
-            self.page.addWidget(panel)
+            if i==1:
+                self.scanScroll=QScrollArea()
+                self.scanScroll.setWidgetResizable(True)
+                self.scanScroll.setWidget(panel)
+                self.page.addWidget(self.scanScroll)
+            else: self.page.addWidget(panel)
         self.setupScan()
         self.setupBrowser()
         self.setupPlan()
@@ -186,7 +191,7 @@ class Window(QMainWindow):
     def showPage(self,i):
         self.title.setText(NAV[i])
         k={4:2,5:2,6:3,8:2,11:10}.get(i,i)
-        self.page.setCurrentWidget(self.views[k].parentWidget())
+        self.page.setCurrentWidget(self.scanScroll if k==1 else self.views[k].parentWidget())
         if k==7: self.loadAI()
         if k==0: self.dashboard()
         if k==2:
@@ -199,6 +204,7 @@ class Window(QMainWindow):
             self.comparison.setVisible(i==5)
             self.refresh()
         if k==3:
+            self.quickCopy=False
             if '{categorie_ia}' in self.tree.currentText(): self.tree.setEditText(DEFAULT)
             if '{nom_ia}' in self.naming.currentText(): self.naming.setEditText('{nom_original}')
             self.mode.setCurrentIndex(3 if i==6 else 0)
@@ -290,16 +296,41 @@ class Window(QMainWindow):
         self.hybrid.setChecked(self.prefs.get('hybrid',True))
         self.scanModel=QLabel()
         v.addWidget(row(self.hybrid,self.scanModel,None,button('Configurer',lambda:self.go(7))))
+        self.date=combo(['Modification','Création',LATEST,'Automatique'])
+        self.date.setToolTip('Création ou modification utilise la plus récente des deux. Automatique privilégie les métadonnées hors filtre.')
+        self.period=combo(['Toutes les dates','Après le','Depuis le (inclus)','Entre le et le (inclus)'])
+        self.since=QDateEdit(QDate(2026,1,1))
+        self.until=QDateEdit(QDate.currentDate())
+        for widget in (self.since,self.until):
+            widget.setCalendarPopup(True)
+            widget.setDisplayFormat('dd/MM/yyyy')
+        def dates(i):
+            self.since.setVisible(i>0)
+            self.until.setVisible(i==3)
+            if i and self.date.currentText()=='Automatique': self.date.setCurrentIndex(0)
+            self.date.model().item(3).setEnabled(not i)
+        self.period.currentIndexChanged.connect(dates)
+        dates(0)
+        self.date.setCurrentText('Automatique')
+        v.addWidget(row('Date',self.date,self.period,self.since,self.until,None))
+        self.only=QLineEdit()
+        self.only.setPlaceholderText('Toutes les extensions ou par exemple pdf, jpg, docx')
+        v.addWidget(row('Extensions à copier ou analyser',self.only))
+        self.copyTarget=QLineEdit()
+        self.copyTarget.setToolTip('Copie par année / mois / type, sans règles personnalisées. En mode automatique la date de modification est utilisée.')
+        self.copyTarget.setPlaceholderText('Destination de la copie • année / mois / type')
+        def browse():
+            folder=QFileDialog.getExistingDirectory(self,'Destination de la copie')
+            if folder: self.copyTarget.setText(folder)
+        v.addWidget(row(self.copyTarget,button('Parcourir',browse),button('Préparer la copie',lambda:self.analyze(copy=True),True)))
         self.expert=QCheckBox('Mode expert')
         v.addWidget(self.expert)
         fields=QWidget()
         form=QFormLayout(fields)
         self.inputs={}
-        for key,label in [('only','Inclure les extensions'),('ignore','Ignorer les extensions'),('exclude','Exclure les noms (séparés par des virgules)'),('min','Taille minimale en octets'),('max','Taille maximale en octets'),('start','Modifié depuis (AAAA-MM-JJ)'),('end','Jusqu’au (AAAA-MM-JJ)')]:
+        for key,label in [('ignore','Ignorer les extensions'),('exclude','Exclure les noms (séparés par des virgules)'),('min','Taille minimale en octets'),('max','Taille maximale en octets')]:
             self.inputs[key]=QLineEdit()
             form.addRow(label,self.inputs[key])
-        self.date=combo(['Automatique','Création','Modification'])
-        form.addRow('Date de classement',self.date)
         v.addWidget(fields)
         fields.hide()
         self.expert.toggled.connect(fields.setVisible)
@@ -317,17 +348,32 @@ class Window(QMainWindow):
     def scheduled(self):
         if self.interval.value() and not self.job and self.isActiveWindow() is False and not QApplication.activeModalWidget() and time.monotonic()-self.last>self.interval.value()*60 and self.sources():
             self.analyze(True)
-    def analyze(self,auto=False):
+    def analyze(self,auto=False,copy=False):
         roots=self.sources()
         if not roots: return self.info('Ajoutez un dossier à analyser.')
-        opt={}
+        target=self.copyTarget.text().strip()
+        if copy:
+            if not target: return self.info('Choisissez une destination de copie.')
+            try: check_destination(roots,target)
+            except (OSError,ValueError) as err: return self.info(str(err))
+        period=self.period.currentIndex()
+        basis=self.date.currentText()
+        if basis=='Automatique' and (copy or period):
+            basis='Modification'
+            self.date.setCurrentText(basis)
+        opt=dict(date=basis,only=[x.lower().lstrip('.') for x in re.split(r'[,;\s]+',self.only.text()) if x])
+        if period:
+            opt.update(start=self.since.date().toString(Qt.ISODate),strict=period==1)
+            if period==3:
+                opt['end']=self.until.date().toString(Qt.ISODate)
+                if opt['start']>opt['end']: return self.info('La date de fin précède le début.')
         if self.expert.isChecked():
             for k,w in self.inputs.items():
                 s=w.text().strip()
-                if k in ['min','max']: opt[k]=int(s or 0)
-                elif k in ['start','end']: opt[k]=s
+                if k in ['min','max']:
+                    if s and not s.isdecimal(): return self.info('Indiquez une taille en octets.')
+                    opt[k]=int(s or 0)
                 else: opt[k]=[x.strip().lower() for x in s.split(',') if x.strip()]
-            opt['date']=self.date.currentText()
         opt.update(structure=self.groupMode.currentIndex(),hidden=self.hidden.isChecked(),recursive=self.rec.isChecked(),workers=[2,1,4][self.profile.currentIndex()],
             types=json.loads(self.types.toPlainText()),extract=dict(json.loads(self.extract.toPlainText()),ocr=self.ocr.isChecked(),media=self.media.isChecked()))
         stats={}
@@ -345,6 +391,20 @@ class Window(QMainWindow):
         self.drawAI()
         def done(errors):
             self.go(0 if auto else 2)
+            if copy:
+                self.marked={r[0] for r in self.c.execute("SELECT path FROM files WHERE links=1 AND status!='Lecture impossible'")}
+                if self.marked:
+                    self.go(3)
+                    self.quickCopy=True
+                    self.mode.setCurrentText('Copie')
+                    self.dest.setText(target)
+                    self.tree.setCurrentText(CHRONO)
+                    self.naming.setCurrentText('{nom_original}')
+                    for field in (self.find,self.replace,self.prefix,self.suffix,self.spaces): field.clear()
+                    for option in (self.keep,self.regex,self.lower,self.accents): option.setChecked(False)
+                    self.length.setValue(180)
+                    self.calculate()
+                else: self.info('Aucun fichier admissible pour cette copie.')
             if stats:
                 note=f"IA locale • {stats['accepted']} classements retenus • {stats['review']} sans décision"
                 if stats['offline']: note+=' • Modèle indisponible, classement classique conservé'
@@ -605,14 +665,15 @@ class Window(QMainWindow):
 
     def setupPlan(self):
         v=self.views[3]
+        self.quickCopy=False
         self.mode=combo(MODES)
         self.mode.setToolTip('Choisissez Simulation pour prévisualiser sans rien modifier.')
         self.dest=QLineEdit()
         self.dest.setPlaceholderText('Destination existante • inutile pour le renommage')
         v.addWidget(row('2   Mode',self.mode,self.dest,button('Parcourir',lambda:self.dest.setText(QFileDialog.getExistingDirectory(self,'Destination')))))
-        self.tree=combo([DEFAULT,'{type}/{annee}/{mois_numero} - {mois_nom}','{annee}/{type}/{mois}','{categorie}/{emetteur}/{annee}','{type}/{artiste}/{album}',''])
+        self.tree=combo([DEFAULT,CHRONO,'{type}/{annee}/{mois_numero} - {mois_nom}','{annee}/{type}/{mois}','{categorie}/{emetteur}/{annee}','{type}/{artiste}/{album}',''])
         self.tree.setEditable(True)
-        self.tree.setToolTip('{classement} combine règles locales et IA. {type} conserve le type du fichier. Les dossiers liés ignorent ce modèle et les règles de renommage. Leur contenu reste intact.')
+        self.tree.setToolTip('{classement} combine règles locales et IA. {type} conserve le type du fichier. En année/mois/type, les dossiers liés utilisent leur date la plus récente. Leur contenu reste intact.')
         self.keep=QCheckBox('Garder les sous-dossiers')
         v.addWidget(row('Dossiers',self.tree,self.keep,None))
         self.naming=combo(['{nom_original}','{date} - {categorie} - {compteur}','{date} - {emetteur} - {reference}'])
@@ -657,6 +718,8 @@ class Window(QMainWindow):
             keep=self.keep.isChecked(),rules=json.loads(self.rules.toPlainText()),find=self.find.text(),
             replace=self.replace.text(),regex=self.regex.isChecked(),lower=self.lower.isChecked(),
             accents=self.accents.isChecked(),priority=self.priority.text(),keepmode=self.keeper.currentIndex(),target=self.dest.text())
+        if self.quickCopy and opt['mode']=='Copie' and opt['tree']==CHRONO:
+            opt.update(quick=True,rules=[])
         if '{categorie_ia}' in opt['tree'] or '{annee_ia}' in opt['tree'] or '{nom_ia}' in opt['name']:
             opt['ai']=self.aiPlan
             opt['rules']=[]
@@ -666,6 +729,10 @@ class Window(QMainWindow):
             return self.info('Cet index est antérieur à la protection des ensembles. Relancez une analyse.')
         if not self.marked: return self.info("Ajoutez d’abord des fichiers à la sélection dans l’explorateur.")
         opt=self.settingsPlan()
+        skipped=[]
+        if opt.get('quick'):
+            try: check_destination(self.sources(),opt['target'])
+            except (OSError,ValueError) as err: return self.info(str(err))
         paths=sorted(self.marked)
         def run(c,ctl):
             rows=[]
@@ -679,11 +746,17 @@ class Window(QMainWindow):
                     group=c.execute("SELECT * FROM files WHERE sha=? AND dup=1 ORDER BY path",(r['sha'],))
                     key=[lambda x:x['mtime'],lambda x:-x['mtime'],lambda x:-len(x['name']),lambda x:not Path(x['path']).is_relative_to(opt['priority'])][opt['keepmode']]
                     keepers[r['sha']]=self.manual.get(r['sha']) or min(group,key=key)['path']
-            return plan(rows,opt['target'],dict(opt,keepers=keepers),ctl)
+            settings=dict(opt,keepers=keepers)
+            if opt.get('quick'): settings['skipped']=skipped
+            return plan(rows,opt['target'],settings,ctl)
         def done(items):
             self.items=items
             self.frozen=opt
             self.redraw()
+            if opt.get('quick'):
+                self.summary.setText('Copie par date et type • règles désactivées • '+self.summary.text())
+            if skipped:
+                self.info(f'{len(skipped)} dossiers liés incomplets ignorés pour éviter de les séparer.\n'+'\n'.join(skipped[:12]))
         self.work(run,done)
     def redraw(self):
         fill(self.planTable,[(r['src'],(f"Dossier × {len(r['ensemble']['files'])}" if 'ensemble' in r else r['mode']),r['dst'],r['keeper'] or '—') for r in self.items])

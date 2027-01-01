@@ -259,3 +259,44 @@ class Interface(unittest.TestCase):
                 w.deleteLater()
                 QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
                 self.app.processEvents()
+
+    def test_quick_copy(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
+            p=Path(t)
+            out=p/'dest'
+            out.mkdir()
+            w=Window(p/'prefs')
+            errors=[]
+            w.info=errors.append
+            try:
+                w.show()
+                w.go(1)
+                for i,name in enumerate(['avant.txt','limite.txt','apres.txt','ignore.csv']):
+                    src=p/str(i)
+                    src.mkdir()
+                    w.addRoot(str(src))
+                    f=src/name
+                    f.write_bytes(b'test')
+                    stamp=datetime(2025,12,31,12).timestamp() if not i else datetime(2026,1,i,12).timestamp()
+                    os.utime(f,(stamp,stamp))
+                w.hybrid.setChecked(False)
+                w.period.setCurrentIndex(1)
+                w.since.setDate(QDate(2026,1,1))
+                w.only.setText('.TXT, jpg')
+                w.copyTarget.setText(str(out))
+                w.analyze(copy=True)
+                limit=time.monotonic()+15
+                while w.job and time.monotonic()<limit:
+                    self.app.processEvents()
+                    time.sleep(.01)
+                self.assertIsNone(w.job)
+                self.assertFalse(errors,errors)
+                self.assertEqual(w.mode.currentText(),'Copie')
+                self.assertEqual([Path(i['dst']) for i in w.items],[out/'2026'/'01'/'Documents texte'/'apres.txt'])
+                self.assertFalse(list(out.iterdir()))
+                self.assertEqual(w.settingsPlan(),w.frozen)
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()

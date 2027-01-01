@@ -113,7 +113,29 @@ def duplicates(c,ctl,workers=2):
     c.execute("UPDATE files SET dup=1 WHERE links=1 AND sha IN (SELECT sha FROM files WHERE links=1 GROUP BY sha HAVING count(*)>1)")
     c.commit()
 
+LATEST='Création ou modification'
+
+def file_day(s,source):
+    modified=s.st_mtime
+    if source in ('Création',LATEST):
+        created=getattr(s,'st_birthtime',None)
+        if created is None:
+            if os.name!='nt': raise ValueError('Date de création indisponible sur ce système')
+            created=s.st_ctime
+        if source=='Création' or created>modified:
+            return datetime.fromtimestamp(created).date().isoformat(),'Création'
+    return datetime.fromtimestamp(modified).date().isoformat(),'Modification'
+
 def scan(db,roots,opt,ctl):
+    start,end=opt.get('start',''),opt.get('end','')
+    for day in (start,end):
+        if day and datetime.strptime(day,'%Y-%m-%d').date().isoformat()!=day:
+            raise ValueError('Date incorrecte')
+    if end and (start>end or (start==end and opt.get('strict'))):
+        raise ValueError('Période vide ou inversée')
+    basis=opt.get('date','Automatique')
+    if basis=='Automatique' and (start or end): basis='Modification'
+
     types={x.lower():k for k,v in opt.get('types',GROUPS).items() for x in v.split()}
     errors=[]
     count=0
@@ -167,8 +189,8 @@ def scan(db,roots,opt,ctl):
                     ext=p.suffix[1:].lower()
                     if ext in opt.get('ignore',[]) or (opt.get('only') and ext not in opt['only']): continue
                     if not opt.get('min',0)<=s.st_size<=(opt.get('max') or 2**63-1): continue
-                    dt=datetime.fromtimestamp(s.st_mtime).strftime('%Y-%m-%d')
-                    if dt<opt.get('start','') or dt>(opt.get('end') or '9999'): continue
+                    dt,origin=file_day(s,basis)
+                    if dt<start or (opt.get('strict') and dt==start) or (end and dt>end): continue
                     path=str(p)
                     sig=stamp(s)
                     old=c.execute("SELECT * FROM files WHERE path=? AND stamp=?",(path,sig)).fetchone()
@@ -182,10 +204,7 @@ def scan(db,roots,opt,ctl):
                     kind=types.get(meta.get('format',ext),types.get(ext,'Autres'))
                     date=meta.get('date',dt)
                     source=meta.get('source','Modification')
-                    if opt.get('date')=='Création':
-                        date=datetime.fromtimestamp(s.st_ctime).date().isoformat()
-                        source='Création'
-                    elif opt.get('date')=='Modification': date,source=dt,'Modification'
+                    if basis!='Automatique': date,source=dt,origin
                     status='Lien physique' if s.st_nlink>1 else meta.get('warning','') or ('Vide' if not s.st_size else 'Indexé')
                     if group: status='Dossier lié' if status=='Indexé' else 'Dossier lié • '+status
                     c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

@@ -1,5 +1,9 @@
 # SmartSorter • Plan de développement
 
+## Version 0.2.3
+
+Copie filtrée par période avec sélection des extensions et aperçu année/mois/type. Tests synthétiques des bornes, de la date de création, de la préservation des sources, des collisions, des ensembles et du parcours Qt.
+
 ## Version 0.2.2
 
 Analyse hybride intégrée à l’inventaire. Test réel avec Qwen 2.5 7B et trois fichiers synthétiques. Seul le billet de train a nécessité le modèle. Vérifications supplémentaires avec réponses simulées, seuil, cache, conflit de thèmes et serveur absent. Les performances sur de gros lots ambigus restent à mesurer.

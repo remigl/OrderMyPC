@@ -1,8 +1,9 @@
 from indexer import guard, digest, stamp, Path, datetime, os, json, stat
-from ensembles import group_of,folder_plan,transfer_folder,undo_folder,fingerprint
+from ensembles import IncompleteFolder,group_of,folder_plan,transfer_folder,undo_folder,fingerprint
 import uuid, re, shutil, unicodedata, errno
 MONTHS="Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre".split()
 MODES=['Simulation','Copie','Déplacement','Renommage','Quarantaine']
+CHRONO='{annee}/{mois_numero}/{type}'
 DEFAULT='{classement}/{annee}/{mois_numero} - {mois_nom}'
 
 def clean(value):
@@ -63,6 +64,15 @@ def render(r,i,opt):
     if opt.get('spaces'): name=re.sub(r'\s+',opt['spaces'],name)
     return folder,clean(name[:opt.get('length',180)])+p.suffix
 
+def check_destination(roots,target):
+    dest=guard(Path(target).absolute())
+    if not dest.is_dir(): raise ValueError('Choisissez un dossier de destination existant.')
+    for root in roots:
+        src=Path(root).absolute().resolve()
+        if dest.resolve().is_relative_to(src) or src.is_relative_to(dest.resolve()):
+            raise ValueError('Choisissez une destination séparée des dossiers sources.')
+    return dest
+
 def plan(rows,target,opt,ctl=None):
     mode=opt['mode']
     if mode not in MODES: raise ValueError("Mode inconnu")
@@ -79,7 +89,13 @@ def plan(rows,target,opt,ctl=None):
         if meta: grouped.setdefault(Path(meta['dossier']),[]).append(r)
         else: loose.append(r)
     for folder,members in grouped.items():
-        item=folder_plan(folder,members,base if mode!='Renommage' else folder.parent,mode,taken,ctl)
+        try:
+            item=folder_plan(folder,members,base if mode!='Renommage' else folder.parent,mode,taken,ctl,
+                             opt.get('tree')==CHRONO)
+        except IncompleteFolder:
+            if mode!='Copie' or 'skipped' not in opt: raise
+            opt['skipped'].append(str(folder))
+            continue
         if item: result.append(item)
     protected_targets=[Path(item['dst']) for item in result]
     for i,r in enumerate(loose,1):

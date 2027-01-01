@@ -1,5 +1,10 @@
 # Versions
 
+## 0.2.3 - Copie par année, mois et type
+
+- Filtrage par création, modification ou date la plus récente. Calendrier avec bornes inclusives ou début strict.
+- Aperçu de copie multi-dossiers, filtre par extensions et conservation des dossiers liés complets.
+
 ## 0.2.2 - Analyse hybride
 
 - Recours sélectif au modèle local pendant le scan, avec repli si le serveur est absent.

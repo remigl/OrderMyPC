@@ -1,5 +1,15 @@
 # Utiliser SmartSorter
 
+## Copier les fichiers récents
+
+1. Dans « Nouvelle analyse », ajoutez un ou plusieurs dossiers sources. Laissez « Sous-dossiers » coché pour inclure leur contenu.
+2. Choisissez « Modification », « Création » ou « Création ou modification ». Ce dernier choix utilise la plus récente des deux dates pour le filtre et le rangement. Les jours sont ceux du calendrier local. Pour une copie sans filtre, « Automatique » utilise la modification.
+3. « Après le » 01/01/2026 commence le 2 janvier. « Depuis le (inclus) » commence le 1er janvier. Les deux dates d’une période sont incluses.
+4. Saisissez par exemple pdf, jpg, docx ou laissez le champ vide pour tous les formats admissibles. Choisissez une destination existante, séparée des sources.
+5. Cliquez sur « Préparer la copie ». L’aperçu utilise le type de fichier, sans appliquer les règles de rangement personnalisées ni les propositions de renommage. Un PDF daté du 15 mars 2026 ira dans 2026/03/Documents PDF. Les conflits reçoivent un suffixe. Retirez les lignes inutiles avant « Vérifier et appliquer ». Les originaux restent en place.
+
+Un dossier lié n’est copié que si tous ses fichiers sont retenus. Les ensembles incomplets sont signalés et ignorés. Un ensemble complet conserve son arborescence dans le mois du fichier le plus récent, sous la catégorie du dossier. Les analyses planifiées ne déclenchent aucune copie.
+
 ## Analyse hybride
 
 Démarrez votre serveur local et sélectionnez le modèle dans « Analyse IA ». Lancez l’analyse normale. Ouvrez l’Explorateur et comparez « Type » et « Classement ». Sélectionnez une ligne pour consulter les indices. Le modèle de dossiers {classement}/{annee}/{mois_numero} - {mois_nom} utilise les propositions fiables et les thèmes locaux. Choisissez {type} pour un classement par format. Les règles personnalisées restent prioritaires et les fichiers liés restent groupés. L’analyse seule ne déplace ni ne renomme de fichier.
@@ -15,7 +25,7 @@ Un seul lien reconnu protège tout le dossier parent, y compris les éléments s
 
 ## 1. Inventorier
 
-Ouvrir Nouvelle analyse avec Ctrl+N, ajouter des dossiers ou les déposer dans la fenêtre. Un lecteur monté est un dossier sélectionnable. Le mode expert accepte les extensions sans point, séparées par des virgules, les noms de dossiers à exclure, des tailles en octets et des dates AAAA-MM-JJ. Les filtres de dates portent sur la modification. Les profils économique, équilibré et maximal utilisent respectivement 1, 2 et 4 fils de calcul pour les empreintes.
+Ouvrir Nouvelle analyse avec Ctrl+N, ajouter des dossiers ou les déposer dans la fenêtre. Un lecteur monté est un dossier sélectionnable. Le mode expert accepte les extensions sans point, séparées par des virgules, les noms de dossiers à exclure, des tailles en octets. Les filtres de dates sont accessibles directement dans Nouvelle analyse. Les profils économique, équilibré et maximal utilisent respectivement 1, 2 et 4 fils de calcul pour les empreintes.
 
 L’analyse lit les fichiers. Elle écrit son index séparément et ne lance aucun document. Le système peut actualiser le dernier accès. Les liens, jonctions, fichiers hors ligne et certains dossiers sensibles ou de projets sont ignorés. Ces protections par noms et marqueurs ne reconnaissent pas tous les projets. Limiter la sélection à des documents indépendants. Les fichiers d’une application portable peuvent dépendre les uns des autres.
 
@@ -63,7 +73,7 @@ Après un plantage, utiliser Vérifier les interruptions. L’application compar
 
 Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
 
-Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.2. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.3. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
 
 ## Extracteurs facultatifs
 

@@ -1,4 +1,4 @@
-# Tri par modèle local • 0.2.2
+# Tri par modèle local • 0.2.3
 
 ## Analyse hybride pendant l’inventaire
 
