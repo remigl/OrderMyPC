@@ -35,7 +35,8 @@ jobs:
           python benchmark.py 3000 3 --baseline
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python benchmark.py 3000 3
-      - run: python build.py
+      - name: Vérifier le ZIP et tester les deux lanceurs
+        run: python build.py
       - uses: actions/upload-artifact@v4
         with:
           name: SmartSorter-0.3.0-Windows

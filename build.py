@@ -45,9 +45,13 @@ subprocess.run([runtime/'python.exe','-B','-c','from sorter_native import Engine
 subprocess.run([runtime/'python.exe','-B',stage/'app.py','--smoke'],env=env,cwd=stage,check=True,timeout=40)
 subprocess.run([stage/'SmartSorter.exe','--smoke'],env=env,check=True,timeout=40)
 archive=dist/'SmartSorter-Portable.zip'
-with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+# Les fichiers de licence de certaines dépendances ont pour date l'époque Unix.
+with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,strict_timestamps=False) as z:
     for p in stage.rglob('*'):
         if p.is_file() and '__pycache__' not in p.parts: z.write(p,p.relative_to(stage))
+with zipfile.ZipFile(archive) as z:
+    if 'sorter_native.pyd' not in z.namelist() or z.testzip() is not None:
+        raise ValueError('Archive Windows incomplète ou corrompue')
 setup=dist/'SmartSorter-Setup.exe'
 compile_exe(setup,'/define:SETUP','/resource:'+str(archive)+',payload')
 subprocess.run([setup,'--smoke'],env=env,check=True,timeout=90)
