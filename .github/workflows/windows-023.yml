@@ -1,4 +1,4 @@
-name: SmartSorter Windows 0.3.0
+name: SmartSorter Windows 0.3.1
 on:
   push:
     branches: [main]
@@ -39,7 +39,7 @@ jobs:
         run: python build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartSorter-0.3.0-Windows
+          name: SmartSorter-0.3.1-Windows
           path: dist/SmartSorter-*
           if-no-files-found: error
   release:
@@ -51,13 +51,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: SmartSorter-0.3.0-Windows
+          name: SmartSorter-0.3.1-Windows
       - name: Publier après validation
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum SmartSorter-Setup.exe SmartSorter-Portable.zip
-          gh release create v0.3.0 SmartSorter-Setup.exe SmartSorter-Portable.zip \
+          gh release create v0.3.1 SmartSorter-Setup.exe SmartSorter-Portable.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "SmartSorter v0.3.0 — Moteur Rust multicœur" \
-            --notes "Lecture parallèle et empreintes SHA-256 avec Rayon, index incrémental et affichage progressif du nettoyage. Le moteur Rust est inclus dans les deux versions Windows x64. Le profil de performances se choisit dans Nouvelle analyse."
+            --title "SmartSorter v0.3.1 — Dossiers vides et quarantaine à plat" \
+            --notes "Nettoyage permet de sélectionner et de supprimer les dossiers vides. Les fichiers sont directement déposés dans Quarantaine SmartSorter avec un suffixe en cas de conflit. Les anciennes entrées restent restaurables."

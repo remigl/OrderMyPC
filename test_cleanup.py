@@ -90,3 +90,53 @@ class Cleanup(unittest.TestCase):
         other=self.c.execute("SELECT * FROM log").fetchone()
         self.assertTrue(purge_cleanup(self.c,[other],self.ctl))
         self.assertTrue(Path(r['dst']).exists())
+
+    def test_flat_collisions(self):
+        existing=self.add(VAULT+'/exemple.TMP')
+        other=self.add('autre/exemple.TMP')
+        records=self.quarantine()
+        self.assertEqual({Path(r['dst']) for r in records},
+                         {self.root/VAULT/f'exemple ({i}).TMP' for i in (2,3)})
+        self.assertTrue(all(x.is_file() for x in existing.parent.iterdir()))
+        for r in records: undo(self.c,r['id'])
+        for f in (existing,self.first,other): self.assertEqual(f.read_bytes(),b'original')
+
+    def test_legacy_vault(self):
+        from operations import validate_vault
+        legacy=self.root/VAULT/('a'*32)/self.first.name
+        validate_vault(self.first,legacy)
+        for path in (legacy.parent/'autre.tmp',self.root/VAULT/'autre.tmp',self.root/'mauvais'/self.first.name):
+            with self.assertRaises(ValueError): validate_vault(self.first,path)
+
+    def test_empty_tree(self):
+        from operations import empty_folders,remove_empty
+        parent=self.root/'parent'
+        child=parent/'vide'
+        child.mkdir(parents=True)
+        for name in ['.cache',VAULT,'projet/.git','projet/enfant','lié/vide']:
+            (self.root/name).mkdir(parents=True)
+        self.add('lié/film.srt')
+        self.add('lié/film.mkv')
+        self.add('conservé/.invisible')
+        found,errors=empty_folders(self.c,self.root,True,self.ctl)
+        self.assertFalse(errors)
+        self.assertEqual(set(found),{parent,child})
+        self.assertFalse(empty_folders(self.c,self.root,False,self.ctl)[0])
+        self.assertFalse(remove_empty(self.c,self.root,found,True,self.ctl))
+        self.assertFalse(parent.exists())
+        self.assertTrue(self.root.exists())
+        for key, in self.c.execute("SELECT id FROM log ORDER BY id DESC").fetchall():
+            undo(self.c,key)
+        self.assertTrue(child.is_dir())
+
+    def test_empty_race(self):
+        from operations import empty_folders,remove_empty
+        empty=self.root/'vide'
+        empty.mkdir()
+        found,_=empty_folders(self.c,self.root,False,self.ctl)
+        self.assertEqual(set(found),{empty})
+        f=self.add('vide/nouveau')
+        self.assertTrue(remove_empty(self.c,self.root,found,False,self.ctl))
+        self.assertEqual(f.read_bytes(),b'original')
+        self.assertTrue(remove_empty(self.c,self.root,{self.root:((0,0),())},True,self.ctl))
+        self.assertTrue(self.root.exists())

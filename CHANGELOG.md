@@ -1,5 +1,10 @@
 # Versions
 
+## 0.3.1 - Dossiers vides et quarantaine à plat
+
+- Sélection des dossiers vides et contrôle avant suppression, avec recréation depuis le journal.
+- Mise en quarantaine sans sous-dossier par fichier, suffixes en cas de conflit et compatibilité avec les anciens chemins.
+
 ## 0.3.0 - Performances
 
 - Module Rust via PyO3 et Rayon pour les lectures initiales et les empreintes.

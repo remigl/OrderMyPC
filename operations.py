@@ -200,7 +200,7 @@ def execute(c,items,ctl):
                 continue
             if action==CLEANUP:
                 validate_vault(a,b)
-                if Path(t['base'])!=b.parent.parent.parent or group_of(t['row']):
+                if b.parent!=Path(t['base'])/VAULT or group_of(t['row']):
                     raise ValueError('Nettoyage non autorisé')
             sig=check_file(a,t['stamp'])
             h=digest(a,check=ctl.check)
@@ -230,6 +230,16 @@ def undo(c,key):
     if not r: raise ValueError("Opération non annulable")
     a,b=Path(r['dst']),Path(r['src'])
     h=r['sha']
+    if r['action']==EMPTY:
+        guard(b).mkdir(parents=True,exist_ok=False)
+        c.execute("UPDATE folders SET empty=0 WHERE path=?",(str(b.parent),))
+        c.execute("UPDATE log SET state='Annulé' WHERE id=?",(key,))
+        c.commit()
+        return
+    if r['action']==CLEANUP:
+        validate_vault(b,a)
+        receipt=c.execute('SELECT stamp FROM cleanup_receipts WHERE log_id=? AND dst=?',(key,str(a))).fetchone()
+        if receipt: check_file(a,receipt[0])
     if r['action'].endswith(' ensemble'):
         undo_folder(r)
         c.execute("UPDATE log SET state='Annulé' WHERE id=?",(key,))
@@ -271,10 +281,17 @@ CLEANUP='Nettoyage'
 VAULT='Quarantaine SmartSorter'
 
 def validate_vault(src,dst):
-    vault=dst.parent.parent
-    if (vault.name!=VAULT or not re.fullmatch('[a-f0-9]{32}',dst.parent.name)
-            or not src.is_relative_to(vault.parent) or src.is_relative_to(vault)
-            or src.name!=dst.name or '..' in src.parts):
+    # Les anciennes versions utilisaient un répertoire UUID par fichier.
+    vault=dst.parent
+    if vault.name==VAULT:
+        suffix=re.escape(src.suffix)
+        numbered=re.fullmatch(re.escape(src.stem)+r' \((?:[2-9]|[1-9][0-9]+)\)'+suffix,dst.name)
+        valid=src.name==dst.name or numbered
+    else:
+        valid=re.fullmatch('[a-f0-9]{32}',vault.name) and src.name==dst.name
+        vault=vault.parent
+    if (not valid or vault.name!=VAULT or not src.is_absolute() or '..' in src.parts
+            or not src.is_relative_to(vault.parent) or src.is_relative_to(vault)):
         raise ValueError('Chemin de quarantaine invalide')
     guard(dst)
 
@@ -295,6 +312,8 @@ def cleanup_plan(c,root,rows,ctl):
     root=guard(root)
     protected=protected_roots(c)
     checked=set()
+    reserved=set()
+    counters={}
     items=[]
     for r in rows:
         ctl.check()
@@ -310,7 +329,14 @@ def cleanup_plan(c,root,rows,ctl):
             if parent==root: break
         if p.stat().st_dev!=root.stat().st_dev:
             raise ValueError('Choisissez directement le dossier sur le volume concerné.')
-        target=root/VAULT/uuid.uuid4().hex/p.name
+        target=root/VAULT/p.name
+        key=p.name.casefold()
+        n=counters.get(key,1)
+        while target.name.casefold() in reserved or os.path.lexists(target):
+            n+=1
+            target=root/VAULT/f'{p.stem} ({n}){p.suffix}'
+        counters[key]=n
+        reserved.add(target.name.casefold())
         validate_vault(p,target)
         items.append(dict(mode=CLEANUP,base=str(root),src=str(p),dst=str(target),row=r,
                           stamp=r['stamp'],keeper=None,sha=r['sha'],size=r['size']))
@@ -341,4 +367,70 @@ def purge_cleanup(c,records,ctl):
         except (OSError,ValueError) as e:
             errors.append(f"{shown['dst']} • {e}")
         ctl.report('Suppression définitive',i)
+    return errors
+
+EMPTY='Dossier vide'
+
+def empty_folders(c,root,recursive,ctl):
+    """Recenser de bas en haut, sans confondre contenu ignoré et dossier vide."""
+    from indexer import BLOCKED,protected,unsafe
+    from ensembles import detect
+    root=guard(root)
+    if not root.is_dir() or any(x.casefold()==VAULT.casefold() for x in root.parts):
+        raise ValueError('Choisissez un dossier hors quarantaine.')
+    locked=protected_roots(c)
+    if root in locked or any(x in locked for x in root.parents):
+        raise ValueError('Dossier lié protégé')
+    todo=[root]
+    nodes=[]
+    errors=[]
+    while todo:
+        ctl.check()
+        folder=todo.pop()
+        try:
+            s=folder.lstat()
+            if (not stat.S_ISDIR(s.st_mode) or unsafe(s) or folder in locked
+                    or folder.name.lower() in BLOCKED or folder.name.casefold()==VAULT.casefold()
+                    or folder.name.startswith('.') or getattr(s,'st_file_attributes',0)&2):
+                continue
+            with os.scandir(folder) as listing: entries=list(listing)
+            if protected(e.name for e in entries) or detect(folder,entries): continue
+            children=[Path(e.path) for e in entries if e.is_dir(follow_symlinks=False)]
+            if recursive or folder==root: todo.extend(children)
+            if folder!=root and folder!=Path.home() and len(children)==len(entries):
+                nodes.append((folder,(s.st_dev,s.st_ino),children))
+        except OSError as exc:
+            errors.append(str(exc))
+    found={}
+    for folder,identity,children in reversed(nodes):
+        if all(child in found for child in children):
+            found[folder]=(identity,tuple(children))
+    return found,errors
+
+def remove_empty(c,root,chosen,recursive,ctl):
+    current,errors=empty_folders(c,root,recursive,ctl)
+    session=uuid.uuid4().hex
+    for i,folder in enumerate(sorted(chosen,key=lambda d:len(d.parts),reverse=True),1):
+        ctl.check()
+        try:
+            identity,children=chosen[folder]
+            if (folder not in current or current[folder][0]!=identity
+                    or set(current[folder][1])!=set(children) or not set(children).issubset(chosen)):
+                raise ValueError('Dossier modifié, protégé ou sélection incomplète')
+            s=guard(folder).lstat()
+            if (s.st_dev,s.st_ino)!=identity or not stat.S_ISDIR(s.st_mode):
+                raise ValueError('Dossier remplacé')
+            # rmdir refuse tout contenu restant, même caché ou ajouté après le contrôle.
+            folder.rmdir()
+            with c:
+                c.execute("DELETE FROM folders WHERE path=?",(str(folder),))
+                try:
+                    with os.scandir(folder.parent) as siblings: empty=next(siblings,None) is None
+                except OSError: empty=False
+                c.execute("UPDATE folders SET empty=? WHERE path=?",(empty,str(folder.parent)))
+                c.execute("INSERT INTO log VALUES(NULL,?,?,?,?,?,?,?,?)",
+                          (session,datetime.now().isoformat(timespec='seconds'),EMPTY,str(folder),'','','Réussi',''))
+        except (ValueError,OSError) as exc:
+            errors.append(f'{folder} • {exc}')
+        ctl.report('Dossiers vides',i)
     return errors

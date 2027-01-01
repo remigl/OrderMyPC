@@ -1,5 +1,9 @@
 # SmartSorter • Plan de développement
 
+## Version 0.3.1
+
+Vérifier sur des répertoires fictifs les suppressions imbriquées, les fichiers ajoutés après inventaire, les dossiers protégés, les noms identiques et la restauration des anciens chemins.
+
 ## Version 0.3.0
 
 Comparer sous Windows les deux versions sur 3 000 fichiers mixtes, trois répétitions, médiane des durées. Vérifier la parité des empreintes, les changements après mise en cache, la sélection paginée et les deux distributions. Les temps dépendent du stockage et du processeur. Les scans avec OCR et IA nécessitent des mesures distinctes.

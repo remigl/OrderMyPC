@@ -12,7 +12,7 @@ if __name__=='__main__':
     count=int(sys.argv[1])
     rounds=int(sys.argv[2]) if len(sys.argv)>2 and sys.argv[2].isdigit() else 1
     workers=ix.worker_count(2) if hasattr(ix,'worker_count') else 4
-    print('version', '0.2.4' if '--baseline' in sys.argv else '0.3.0',
+    print('version', '0.2.4' if '--baseline' in sys.argv else '0.3.1',
           'workers',workers,'rust',bool(getattr(ix,'Engine',None)),flush=True)
     with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
         root=Path(t)

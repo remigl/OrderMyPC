@@ -91,7 +91,7 @@ class Window(QMainWindow):
         except (ValueError,OSError):
             self.prefs={}
             self.cfg=self.home/'preferences-recuperees.json'
-        self.setWindowTitle('SmartSorter 0.3.0  •  OrderMyPC')
+        self.setWindowTitle('SmartSorter 0.3.1  •  OrderMyPC')
         self.resize(1240,790)
         self.setAcceptDrops(True)
         self.setMinimumSize(980,670)
@@ -810,7 +810,7 @@ class Window(QMainWindow):
             path=QFileDialog.getExistingDirectory(self,'Répertoire à examiner')
             if path: self.cleanRoot.setText(path)
         v.addWidget(row(self.cleanRoot,button('Parcourir',choose),self.cleanRecursive,
-                        button('Lister les fichiers',self.listCleanup,True)))
+                        button('Dossiers vides',self.listEmpty),button('Lister les fichiers',self.listCleanup,True)))
         self.cleanFilter=QLineEdit()
         self.cleanFilter.setPlaceholderText('Types ou extensions exacts • Images, tmp, bak, log')
         self.suggestions=QCheckBox('Suggestions uniquement')
@@ -841,6 +841,60 @@ class Window(QMainWindow):
         self.cleanRows=[]
         self.cleanProtected=set()
         self.drawCleanup()
+
+    def listEmpty(self):
+        raw=self.cleanRoot.text().strip()
+        if not raw or not Path(raw).is_absolute(): return self.info('Choisissez un répertoire existant.')
+        root=Path(raw)
+        recursive=self.cleanRecursive.isChecked()
+        def done(result):
+            found,errors=result
+            if errors: self.info('Accès impossibles • dossiers ignorés\n'+'\n'.join(errors[:10]))
+            if not found: return self.info('Aucun dossier vide admissible.')
+            chosen=self.chooseEmpty(found)
+            if not chosen: return
+            self.resetCleanup()
+            def finished(failures):
+                self.go(10)
+                if failures: self.info('Dossiers ignorés\n'+'\n'.join(failures[:10]))
+            self.work(lambda c,ctl:remove_empty(c,root,chosen,recursive,ctl),finished)
+        self.work(lambda c,ctl:empty_folders(c,root,recursive,ctl),done)
+
+    def chooseEmpty(self,found):
+        dlg=QDialog(self)
+        dlg.setWindowTitle('Supprimer des dossiers vides')
+        dlg.resize(780,480)
+        layout=QVBoxLayout(dlg)
+        note=QLabel('Le répertoire choisi est conservé. Un parent ne sera supprimé que si tous ses sous-dossiers sont cochés et retirés. Historique permet de recréer les dossiers.')
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        listing=QListWidget()
+        layout.addWidget(listing)
+        paths=sorted(found,key=lambda p:str(p).casefold())
+        for path in paths:
+            label='Vide après retrait des enfants' if found[path][1] else 'Vide'
+            item=QListWidgetItem(f'{label}  •  {path}',listing)
+            item.setToolTip(str(path))
+            item.setCheckState(Qt.Unchecked)
+        def selectAll(state):
+            listing.blockSignals(True)
+            for i in range(listing.count()): listing.item(i).setCheckState(state)
+            listing.blockSignals(False)
+            refresh()
+        def refresh():
+            count=sum(listing.item(i).checkState()==Qt.Checked for i in range(listing.count()))
+            remove.setText(f'Supprimer la sélection ({count})')
+            remove.setEnabled(count>0)
+        remove=button('Supprimer la sélection',dlg.accept)
+        remove.setAutoDefault(False)
+        cancel=button('Annuler',dlg.reject)
+        cancel.setDefault(True)
+        layout.addWidget(row(button('Tout cocher',lambda:selectAll(Qt.Checked)),
+            button('Tout décocher',lambda:selectAll(Qt.Unchecked)),None,cancel,remove))
+        listing.itemChanged.connect(refresh)
+        refresh()
+        if dlg.exec_()!=QDialog.Accepted: return {}
+        return {p:found[p] for i,p in enumerate(paths) if listing.item(i).checkState()==Qt.Checked}
 
     def listCleanup(self):
         raw=self.cleanRoot.text().strip()

@@ -380,3 +380,25 @@ class Interface(unittest.TestCase):
                 w.deleteLater()
                 QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
                 self.app.processEvents()
+
+    def test_empty_dialog(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
+            w=Window(Path(t)/'prefs')
+            try:
+                w.show()
+                w.go(8)
+                found={Path(t)/'vide':((1,2),())}
+                def choose(dlg):
+                    listing=dlg.findChild(QListWidget)
+                    self.assertEqual(listing.item(0).checkState(),Qt.Unchecked)
+                    listing.item(0).setCheckState(Qt.Checked)
+                    return QDialog.Accepted
+                with patch.object(QDialog,'exec_',choose):
+                    self.assertEqual(w.chooseEmpty(found),found)
+                with patch.object(QDialog,'exec_',lambda dlg:QDialog.Rejected):
+                    self.assertFalse(w.chooseEmpty(found))
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()

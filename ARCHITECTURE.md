@@ -8,7 +8,7 @@ Un seul fil écrit dans SQLite. Les données de fichiers inchangées sont réuti
 
 ## Nettoyage
 
-L’inventaire par extension réutilise le parcours protégé avec une base SQLite en mémoire, sans enrichissement documentaire ni détection des doublons. Les opérations de nettoyage utilisent le journal principal et un sous-dossier aléatoire par fichier. La table cleanup_receipts associe chaque déplacement à son chemin et son empreinte de système de fichiers. La purge compare le journal, cette empreinte et le SHA-256 avant suppression. Le mode Quarantaine des doublons garde ses propres contraintes.
+L’inventaire par extension réutilise le parcours protégé avec une base SQLite en mémoire, sans enrichissement documentaire ni détection des doublons. Les opérations de nettoyage utilisent le journal principal et une destination directe dans la quarantaine avec réservation des noms en cas de collision. Les anciens chemins à sous-dossier UUID restent reconnus. La table cleanup_receipts associe chaque déplacement à son chemin et son empreinte de système de fichiers. La purge compare le journal, cette empreinte et le SHA-256 avant suppression. Le mode Quarantaine des doublons garde ses propres contraintes.
 
 ## Unité de rangement
 

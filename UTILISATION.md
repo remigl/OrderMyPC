@@ -1,11 +1,17 @@
 # Utiliser SmartSorter
 
+## Supprimer les dossiers vides
+
+Dans **Nettoyage**, choisissez un répertoire puis **Dossiers vides**. Cochez les chemins à retirer ou utilisez **Tout cocher**, puis **Supprimer la sélection**. Rien n’est coché au départ. Avec **Sous-dossiers**, un dossier contenant uniquement des sous-dossiers vides peut être proposé. Les enfants sont retirés en premier. Un parent dont un enfant reste présent est conservé.
+
+Le répertoire choisi, la quarantaine, les dossiers liés détectés, les projets et les liens sont exclus. Un fichier caché suffit à empêcher la suppression. Les filtres de fichiers ne s’appliquent pas à cette vérification. La commande ne retire que les répertoires encore vides. **Historique** permet de recréer leur arborescence vide, sans rétablir les anciennes dates ni les autorisations spécifiques. Relancez l’analyse pour actualiser les statistiques.
+
 ## Nettoyer un répertoire
 
 1. Dans **Nettoyage**, choisissez un répertoire et activez ou désactivez les sous-dossiers. Cliquez sur **Lister les fichiers**. Cet inventaire indépendant conserve votre analyse principale et ne sollicite pas le modèle IA. Il exclut les éléments cachés, les projets et les zones protégées.
 2. Dépliez les types puis les extensions pour voir les chemins, dates de modification et tailles. Le filtre accepte des types complets ou des extensions, par exemple Images, .tmp, bak, log ou Sans extension. « Suggestions uniquement » repère les fichiers vides, ceux d’au moins 1 Gio, ceux de plus de 730 jours et les extensions tmp, bak, part, msi et exe. Une suggestion peut être utile à conserver.
 3. Cochez uniquement les fichiers à retirer. Une coche de groupe sélectionne ses fichiers admissibles. Les dossiers liés détectés et les liens physiques restent protégés. Les changements de filtre effacent la sélection. **Examiner la sélection** affiche tous les chemins avant confirmation.
-4. **Mettre en quarantaine** déplace les fichiers sous Quarantaine SmartSorter dans le répertoire choisi. Chaque fichier dispose de son propre sous-dossier. Cela ne libère pas encore d’espace. Sélectionnez une ligne puis **Annuler / Restaurer** pour revenir en arrière. Un chemin d’origine occupé empêche la restauration.
+4. **Mettre en quarantaine** déplace les fichiers sous Quarantaine SmartSorter dans le répertoire choisi. Le fichier est placé directement dans cette quarantaine. Si le nom est occupé, un suffixe est ajouté, par exemple rapport (2).pdf. Le journal conserve le nom et le chemin d’origine. Les anciennes quarantaines restent en place et utilisables. Cela ne libère pas encore d’espace. Sélectionnez une ligne puis **Annuler / Restaurer** pour revenir en arrière. Un chemin d’origine occupé empêche la restauration.
 5. Pour libérer de l’espace, sélectionnez dans **Quarantaine** les lignes de Nettoyage à effacer, cliquez sur **Supprimer définitivement la sélection de nettoyage**, contrôlez la liste, tapez SUPPRIMER puis confirmez. Cette action est irréversible et ne passe pas par la corbeille. Les fichiers de la quarantaine des doublons ne sont pas admissibles. Les répertoires vides restent sur place.
 
 Les choix ne sont jamais exécutés automatiquement. Un fichier modifié, remplacé ou sans justificatif de mise en quarantaine ne peut pas être purgé par cette commande. Conservez votre base locale pour utiliser le journal et restaurer les fichiers.
@@ -83,7 +89,7 @@ Après un plantage, utiliser Vérifier les interruptions. L’application compar
 
 Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
 
-Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.3.0. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.3.1. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
 
 ## Extracteurs facultatifs
 
