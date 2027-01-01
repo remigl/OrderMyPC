@@ -1,5 +1,11 @@
 # Architecture de SmartSorter
 
+## Moteur 0.3.0
+
+Le module sorter_native expose un pool Rayon par analyse via PyO3 et libère le verrou global Python pendant les traitements parallèles. Il lit au plus 128 préfixes à la fois (16 ou 64 000 octets par fichier), puis traite les échantillons et les SHA-256 complets des candidats aux doublons. Les empreintes restent compatibles avec hashlib. Le contrôle de pause et d’arrêt est rappelé tous les 4 Mio lors de la lecture intégrale. Le moteur ne modifie aucun fichier. Les transferts et le journal restent séquentiels.
+
+Un seul fil écrit dans SQLite. Les données de fichiers inchangées sont réutilisées si les options correspondent. Seules les lignes différentes sont remplacées. Le nettoyage utilise une liste en mémoire et matérialise les lignes Qt quand un groupe est déplié. Le script benchmark.py mesure les passages avec un index vide, un index existant et le nettoyage, sans IA et sans vider le cache disque du système.
+
 ## Nettoyage
 
 L’inventaire par extension réutilise le parcours protégé avec une base SQLite en mémoire, sans enrichissement documentaire ni détection des doublons. Les opérations de nettoyage utilisent le journal principal et un sous-dossier aléatoire par fichier. La table cleanup_receipts associe chaque déplacement à son chemin et son empreinte de système de fichiers. La purge compare le journal, cette empreinte et le SHA-256 avant suppression. Le mode Quarantaine des doublons garde ses propres contraintes.

@@ -354,3 +354,29 @@ class Interface(unittest.TestCase):
                 w.deleteLater()
                 QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
                 self.app.processEvents()
+
+    def test_lazy_cleanup(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd().parent) as t:
+            w=Window(Path(t)/'prefs')
+            try:
+                w.go(8)
+                w.cleanRows=[dict(name=str(i),path=str(Path(t)/str(i)),kind='Autres',ext='tmp',
+                    date='2026-01-01',size=2,links=1,status='',extra='{}') for i in range(510)]
+                w.drawCleanup()
+                group=w.cleanTree.topLevelItem(0)
+                self.assertEqual(len(w.cleanPages),3)
+                page=w.cleanPages[0]
+                self.assertEqual(page.childCount(),0)
+                group.setCheckState(0,Qt.Checked)
+                self.assertEqual(len(w.countCleanup()),510)
+                w.expandCleanup(page)
+                self.assertEqual(page.childCount(),250)
+                page.child(0).setCheckState(0,Qt.Unchecked)
+                self.assertEqual(len(w.countCleanup()),509)
+                w.clearCleanup()
+                self.assertFalse(w.countCleanup())
+            finally:
+                w.close()
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                self.app.processEvents()

@@ -1,4 +1,4 @@
-name: SmartSorter Windows 0.2.4
+name: SmartSorter Windows 0.3.0
 on:
   push:
     branches: [main]
@@ -14,16 +14,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           architecture: x64
       - run: python -m pip install -r requirements.txt
+      - name: Compiler le moteur Rust x64
+        run: |
+          rustc --version
+          python compile_native.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "from sorter_native import Engine; assert Engine(2).prefixes([])==[]"
       - run: python -X faulthandler -m unittest -v
+      - name: Comparer les moteurs sur les mêmes données synthétiques
+        run: |
+          New-Item -ItemType Directory -Force build/reference
+          git archive --format=zip -o build/reference.zip 440806044b32ad61501fe38961bee4d4fc2e317e indexer.py documents.py ensembles.py
+          Expand-Archive build/reference.zip build/reference
+          python benchmark.py 3000 3 --baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python benchmark.py 3000 3
       - run: python build.py
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartSorter-0.2.4-Windows
+          name: SmartSorter-0.3.0-Windows
           path: dist/SmartSorter-*
           if-no-files-found: error
   release:
@@ -35,13 +50,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: SmartSorter-0.2.4-Windows
+          name: SmartSorter-0.3.0-Windows
       - name: Publier après validation
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum SmartSorter-Setup.exe SmartSorter-Portable.zip
-          gh release create v0.2.4 SmartSorter-Setup.exe SmartSorter-Portable.zip \
+          gh release create v0.3.0 SmartSorter-Setup.exe SmartSorter-Portable.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "SmartSorter v0.2.4 — Nettoyage par type et extension" \
-            --notes "Nettoyage permet de lister un dossier par type et extension, de vérifier les chemins et de mettre la sélection en quarantaine. La suppression définitive exige une seconde confirmation. Les fichiers liés restent protégés."
+            --title "SmartSorter v0.3.0 — Moteur Rust multicœur" \
+            --notes "Lecture parallèle et empreintes SHA-256 avec Rayon, index incrémental et affichage progressif du nettoyage. Le moteur Rust est inclus dans les deux versions Windows x64. Le profil de performances se choisit dans Nouvelle analyse."

@@ -35,7 +35,7 @@ Un seul lien reconnu protège tout le dossier parent, y compris les éléments s
 
 ## 1. Inventorier
 
-Ouvrir Nouvelle analyse avec Ctrl+N, ajouter des dossiers ou les déposer dans la fenêtre. Un lecteur monté est un dossier sélectionnable. Le mode expert accepte les extensions sans point, séparées par des virgules, les noms de dossiers à exclure, des tailles en octets. Les filtres de dates sont accessibles directement dans Nouvelle analyse. Les profils économique, équilibré et maximal utilisent respectivement 1, 2 et 4 fils de calcul pour les empreintes.
+Ouvrir Nouvelle analyse avec Ctrl+N, ajouter des dossiers ou les déposer dans la fenêtre. Un lecteur monté est un dossier sélectionnable. Le mode expert accepte les extensions sans point, séparées par des virgules, les noms de dossiers à exclure, des tailles en octets. Les filtres de dates sont accessibles directement dans Nouvelle analyse. Le profil Économique utilise un fil. Équilibré utilise la moitié des processeurs logiques disponibles, avec un minimum de un et un maximum de huit. Performance maximale en utilise jusqu’à seize. Le choix est mémorisé. Sur disque mécanique, essayez Économique si les accès simultanés ralentissent le scan. Le moteur actif est indiqué dans Nouvelle analyse. Les lectures initiales et la recherche des doublons utilisent Rust dans les versions Windows distribuées. La pause et l’arrêt prennent effet entre les lots de lecture et pendant les longs calculs d’empreintes. L’IA locale et les opérations sur les originaux restent séquentielles.
 
 L’analyse lit les fichiers. Elle écrit son index séparément et ne lance aucun document. Le système peut actualiser le dernier accès. Les liens, jonctions, fichiers hors ligne et certains dossiers sensibles ou de projets sont ignorés. Ces protections par noms et marqueurs ne reconnaissent pas tous les projets. Limiter la sélection à des documents indépendants. Les fichiers d’une application portable peuvent dépendre les uns des autres.
 
@@ -83,7 +83,7 @@ Après un plantage, utiliser Vérifier les interruptions. L’application compar
 
 Le minuteur s’exécute lorsque la fenêtre reste en arrière-plan avec des sources sélectionnées. Il relance seulement une analyse. Zéro le désactive. L’import de profil le remet à zéro. L’index, le journal, les extraits, les réponses IA et les réglages sont stockés sans chiffrement applicatif dans %LOCALAPPDATA%\SmartSorter\data ou .smartsorter en mode portable. Conserver ces dossiers privés. La quarantaine se trouve à la destination choisie.
 
-Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.2.4. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
+Pour désinstaller, fermer SmartSorter, retirer son raccourci et son dossier %LOCALAPPDATA%\Programs\SmartSorter\0.3.0. Conserver les données tant qu’une restauration reste nécessaire. La version portable se retire avec son répertoire après sauvegarde de .smartsorter.
 
 ## Extracteurs facultatifs
 

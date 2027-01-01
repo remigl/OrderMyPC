@@ -83,7 +83,7 @@ def media_signature(p,video):
     avg=sum(levels)/len(levels)
     return [round((v-avg)*10) for v in levels]
 
-def inspect_file(p,opt):
+def inspect_file(p,opt,buffer=None):
     m={'options':opt}
     ext=p.suffix[1:].lower()
     try:
@@ -98,7 +98,8 @@ def inspect_file(p,opt):
                             if value: m[key]=value[:180]
             except (KeyError,zipfile.BadZipFile,ElementTree.ParseError): pass
         text_file=ext in ('txt','csv','md','rtf') and opt.get('text',True)
-        with p.open('rb') as f: buffer=f.read(64000 if text_file else 16)
+        if buffer is None:
+            with p.open('rb') as f: buffer=f.read(64000 if text_file else 16)
         head=buffer[:16]
         if text_file and len(buffer)<=4096: m['_sample']=hashlib.sha256(buffer).hexdigest()
         for sig,fmt in [(b'%PDF-','pdf'),(b'\xff\xd8\xff','jpg'),(b'\x89PNG','png'),(b'GIF8','gif'),(b'MZ','exe'),(b'fLaC','flac'),(b'Rar!','rar'),(b'7z\xbc\xaf','7z')]:

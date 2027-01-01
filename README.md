@@ -1,10 +1,12 @@
 # SmartSorter · OrderMyPC
 
+**Moteur multicœur** — Les paquets Windows incluent le module Rust. Le lancement depuis les sources reste possible en Python seul.
+
 **Nettoyage par extension** — Listez un répertoire, comparez les volumes et cochez des types, des extensions ou des fichiers. Les fichiers passent en quarantaine avant toute suppression définitive. Voir le [guide](UTILISATION.md).
 
 **Copie filtrée** — Dans Nouvelle analyse, choisissez une période, des extensions et une destination, puis cliquez sur « Préparer la copie ». Vérifiez les chemins année/mois/type avant confirmation. [Guide](UTILISATION.md)
 
-Version 0.2.4 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
+Version 0.3.0 pour Windows 10 et 11 x64. SmartSorter inventorie des dossiers, explique ses propositions et demande confirmation avant de toucher aux fichiers. Les fonctions de base ne nécessitent ni compte ni connexion réseau.
 
 **Analyse hybride par défaut.** SmartSorter consulte le modèle local lorsqu’un fichier reste difficile à classer. Le type et le classement sont visibles côte à côte. Le modèle de dossiers par défaut utilise {classement}.
 
@@ -32,12 +34,13 @@ Lancer `python demo.py` pour fabriquer dans le dossier parent du dépôt un peti
 ## Vérification et compilation
 
 ```powershell
+python compile_native.py
 python -m unittest -v
 python build.py
-python benchmark.py 10000
+python benchmark.py 3000 3
 ```
 
-La compilation utilise CPython 3.13 x64, Qt 5 via PyQt5, Pillow et le compilateur C# du .NET Framework 4.x de Windows. Le script construit deux lanceurs et rassemble un environnement Python autonome. Les deux sorties de dist sont contrôlées par démarrage hors écran. Le test de l’installateur utilise un dossier temporaire, sans créer de raccourci. Les binaires ne sont pas versionnés.
+La compilation utilise Rust stable x64 MSVC, Cargo, les outils de compilation Visual C++, CPython 3.13 x64, Qt 5 via PyQt5, Pillow et le compilateur C# du .NET Framework 4.x de Windows. Le script construit deux lanceurs et rassemble un environnement Python autonome. Les deux sorties de dist sont contrôlées par démarrage hors écran. Le test de l’installateur utilise un dossier temporaire, sans créer de raccourci. Les binaires ne sont pas versionnés.
 
 ## Documentation
 

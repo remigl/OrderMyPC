@@ -91,7 +91,7 @@ class Window(QMainWindow):
         except (ValueError,OSError):
             self.prefs={}
             self.cfg=self.home/'preferences-recuperees.json'
-        self.setWindowTitle('SmartSorter 0.2.4  •  OrderMyPC')
+        self.setWindowTitle('SmartSorter 0.3.0  •  OrderMyPC')
         self.resize(1240,790)
         self.setAcceptDrops(True)
         self.setMinimumSize(980,670)
@@ -290,7 +290,9 @@ class Window(QMainWindow):
         self.hidden=QCheckBox('Fichiers cachés')
         self.ocr=QCheckBox('OCR • Tesseract')
         self.media=QCheckBox('Médias • ffprobe')
-        self.profile=combo(['Équilibré','Économique','Performance maximale'])
+        self.profile=combo([f'{label} • {worker_count(i)} fil(s)' for i,label in enumerate(['Équilibré','Économique','Performance maximale'])])
+        self.profile.setCurrentIndex(self.prefs.get('profile',0))
+        v.addWidget(QLabel('Moteur Rust multicœur • Rayon' if Engine else 'Moteur Python • extension Rust absente'))
         v.addWidget(row(self.rec,self.hidden,self.ocr,self.media,None,self.profile))
         self.groupMode=combo(['Détecter les fichiers liés','Garder chaque dossier source entier','Garder chaque sous-dossier direct entier'])
         self.groupMode.setToolTip('Les dossiers conservés gardent tous leurs fichiers et sous-dossiers. Les protections système restent actives.')
@@ -377,7 +379,7 @@ class Window(QMainWindow):
                     if s and not s.isdecimal(): return self.info('Indiquez une taille en octets.')
                     opt[k]=int(s or 0)
                 else: opt[k]=[x.strip().lower() for x in s.split(',') if x.strip()]
-        opt.update(structure=self.groupMode.currentIndex(),hidden=self.hidden.isChecked(),recursive=self.rec.isChecked(),workers=[2,1,4][self.profile.currentIndex()],
+        opt.update(structure=self.groupMode.currentIndex(),hidden=self.hidden.isChecked(),recursive=self.rec.isChecked(),workers=worker_count(self.profile.currentIndex()),
             types=json.loads(self.types.toPlainText()),extract=dict(json.loads(self.extract.toPlainText()),ocr=self.ocr.isChecked(),media=self.media.isChecked()))
         stats={}
         if self.hybrid.isChecked():
@@ -827,6 +829,7 @@ class Window(QMainWindow):
         self.cleanCount.setWordWrap(True)
         self.cleanAction=button('Examiner la sélection',self.reviewCleanup,True)
         v.addWidget(row(self.cleanCount,None,button('Quarantaine',lambda:self.go(11)),self.cleanAction))
+        self.cleanTree.itemExpanded.connect(self.expandCleanup)
         self.cleanTree.itemChanged.connect(self.cleanupChanged)
         self.cleanRoot.textChanged.connect(self.resetCleanup)
         self.cleanRecursive.toggled.connect(self.resetCleanup)
@@ -859,7 +862,7 @@ class Window(QMainWindow):
         tree=self.cleanTree
         tree.blockSignals(True)
         tree.clear()
-        self.cleanLeaves=[]
+        self.cleanPages=[]
         groups={}
         total=locked=volume=0
         for r in self.cleanRows:
@@ -880,14 +883,23 @@ class Window(QMainWindow):
                 data[2]+=r['size']
                 data[3]+=bool(reason)
                 parent=data[0]
-            leaf=QTreeWidgetItem(parent,[r['name'],'',size(r['size']),r['date'],reason or r['path']])
-            leaf.setToolTip(0,r['path'])
-            leaf.setToolTip(4,r['path'])
-            if reason:
-                leaf.setFlags(leaf.flags() & ~Qt.ItemIsUserCheckable)
+            if not hasattr(parent,'records'): parent.records=[]
+            parent.records.append((r,reason))
+        for key,(node,n,_,_) in groups.items():
+            if len(key)!=2: continue
+            if n<=250:
+                self.cleanPages.append(node)
+                node.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
             else:
-                leaf.setCheckState(0,Qt.Unchecked)
-                self.cleanLeaves.append((leaf,r))
+                for start in range(0,n,250):
+                    part=node.records[start:start+250]
+                    page=QTreeWidgetItem(node,[f'{start+1}–{start+len(part)}',str(len(part)),size(sum(r['size'] for r,_ in part))])
+                    page.records=part
+                    page.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
+                    if any(not reason for _,reason in part): page.setCheckState(0,Qt.Unchecked)
+                    else: page.setFlags(page.flags() & ~Qt.ItemIsUserCheckable)
+                    self.cleanPages.append(page)
+                del node.records
         for node,n,b,k in reversed(list(groups.values())):
             node.setText(1,str(n))
             node.setText(2,size(b))
@@ -900,6 +912,19 @@ class Window(QMainWindow):
         tree.blockSignals(False)
         self.cleanTotal=f'{total} fichiers • {size(volume)} • {locked} protégés'
         self.countCleanup()
+
+    def expandCleanup(self,node):
+        if node.childCount() or not hasattr(node,'records'): return
+        self.cleanTree.blockSignals(True)
+        try:
+            state=node.checkState(0)
+            for r,reason in node.records:
+                leaf=QTreeWidgetItem(node,[r['name'],'',size(r['size']),r['date'],reason or r['path']])
+                leaf.setToolTip(0,r['path'])
+                leaf.setToolTip(4,r['path'])
+                if reason: leaf.setFlags(leaf.flags() & ~Qt.ItemIsUserCheckable)
+                else: leaf.setCheckState(0,state)
+        finally: self.cleanTree.blockSignals(False)
 
     def cleanupChanged(self,item,column):
         if column!=0: return
@@ -927,7 +952,12 @@ class Window(QMainWindow):
         self.drawCleanup()
 
     def countCleanup(self):
-        chosen=[r for leaf,r in self.cleanLeaves if leaf.checkState(0)==Qt.Checked]
+        chosen=[]
+        for page in self.cleanPages:
+            state=page.checkState(0)
+            if state==Qt.Unchecked: continue
+            chosen.extend(r for i,(r,reason) in enumerate(page.records)
+                          if not reason and (state==Qt.Checked or page.child(i).checkState(0)==Qt.Checked))
         self.cleanCount.setText(self.cleanTotal+f" • {len(chosen)} cochés ({size(sum(r['size'] for r in chosen))})")
         self.cleanAction.setEnabled(bool(chosen))
         return chosen
@@ -1040,7 +1070,7 @@ class Window(QMainWindow):
         rules.append(dict(active=True,mode='ET',conditions=[[self.field.currentText(),self.op.currentText(),self.value.text()]],target=self.target.text()))
         self.rules.setPlainText(json.dumps(rules,ensure_ascii=False,indent=2))
     def save(self):
-        prefs=dict(hybrid=self.hybrid.isChecked(),provider=self.provider.currentText(),port=self.port.value(),
+        prefs=dict(profile=self.profile.currentIndex(),hybrid=self.hybrid.isChecked(),provider=self.provider.currentText(),port=self.port.value(),
                    model=self.model.currentText(),cutoff=self.cutoff.value(),roots=self.sources(),dark=self.dark.isChecked(),interval=self.interval.value())
         for key in ('rules','types','extract'):
             s=getattr(self,key).toPlainText()

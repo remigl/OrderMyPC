@@ -1,5 +1,11 @@
 # Versions
 
+## 0.3.0 - Performances
+
+- Module Rust via PyO3 et Rayon pour les lectures initiales et les empreintes.
+- Écritures SQLite par lots, réutilisation des lignes inchangées et inventaire de nettoyage en mémoire.
+- Chargement des fichiers à la demande dans Nettoyage, par groupes de 250. Profils adaptés au processeur.
+
 ## 0.2.4 - Nettoyage par type et extension
 
 - Inventaire indépendant avec volumes, chemins et sélection à trois niveaux.

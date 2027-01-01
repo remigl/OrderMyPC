@@ -4,6 +4,19 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from documents import inspect_file
 from ensembles import detect
+try:
+    from sorter_native import Engine
+except ImportError:
+    Engine=None
+
+def worker_count(profile=0):
+    cores=getattr(os,'process_cpu_count',os.cpu_count)() or 1
+    return (min(8,max(1,cores//2)),1,min(16,cores))[profile]
+
+def native_engine(workers):
+    if Engine is None: return None
+    return Engine(workers)
+
 
 GROUPS = dict(zip("Images|Photographies RAW|Vidéos|Musiques|Documents PDF|Documents texte|Tableurs|Présentations|Archives|Logiciels|Développement|Création graphique|Modélisation 3D|Livres numériques|Messagerie|Polices".split("|"),
 """jpg jpeg png gif webp heic tiff tif bmp avif
@@ -91,13 +104,17 @@ def digest(path,partial=False,check=lambda:None):
                 h.update(data)
     return h.hexdigest()
 
-def duplicates(c,ctl,workers=2):
-    c.execute("UPDATE files SET dup=0")
+def duplicates(c,ctl,workers=2,engine=None):
+    c.execute("UPDATE files SET dup=0 WHERE dup<>0")
+    def valid(r):
+        try: return stamp(os.lstat(r['path']))==r['stamp']
+        except OSError: return False
     def compute(r):
         ctl.check()
         try:
-            if stamp(os.lstat(r['path']))!=r['stamp']: raise OSError()
-            return digest(r['path'],col=='sample',ctl.check),r['path']
+            if not valid(r): raise OSError()
+            value=digest(r['path'],col=='sample',ctl.check)
+            return (value if valid(r) else None),r['path']
         except OSError: return None,r['path']
     with ThreadPoolExecutor(workers) as pool:
         for col,group in [('sample','size'),('sha','sample')]:
@@ -105,7 +122,15 @@ def duplicates(c,ctl,workers=2):
             {group} IN (SELECT {group} FROM files WHERE links=1 GROUP BY {group} HAVING count(*)>1)""")
             count=0
             while rows:=cur.fetchmany(128):
-                values=list(pool.map(compute,rows))
+                ctl.check()
+                if engine is None:
+                    values=list(pool.map(compute,rows))
+                else:
+                    ready=[r for r in rows if valid(r)]
+                    results=engine.hashes([r['path'] for r in ready],col=='sample',ctl.check)
+                    hashes={r['path']:h for r,h in zip(ready,results) if h and valid(r)}
+                    values=[(hashes.get(r['path']),r['path']) for r in rows]
+                ctl.check()
                 c.executemany(f"UPDATE files SET {col}=? WHERE path=?",values)
                 c.executemany("UPDATE files SET status='Lecture impossible' WHERE path=?",[(p,) for h,p in values if not h])
                 count+=len(rows)
@@ -152,9 +177,49 @@ def scan(db,roots,opt,ctl):
     if not todo: raise ValueError("Ajoutez un dossier")
     todo.sort(key=lambda t:len(t[0].parts),reverse=True)
     inventory=opt.get("inventory")
+    workers=max(1,min(16,opt.get('workers',worker_count())))
+    engine=native_engine(workers) if inventory is None and opt.get('native',True) else None
+    extract=opt.get('extract',{})
     c=connect(db if inventory is None else ":memory:")
     c.execute("CREATE TEMP TABLE found(path TEXT PRIMARY KEY)")
     c.execute("DELETE FROM folders")
+    has_cache=inventory is None and c.execute('SELECT 1 FROM files LIMIT 1').fetchone()
+    pending=[]
+    def flush():
+        if not pending: return
+        ctl.check()
+        paths=[(x[0],) for x in pending]
+        jobs=[(path,ext in ('txt','csv','md','rtf') and bool(extract.get('text',True)))
+              for path,_,ext,_,_,_,_,_,meta,_,_ in pending if meta is None]
+        buffers=iter(engine.prefixes(jobs)) if engine and jobs else None
+        values=[]
+        for path,p,ext,s,sig,dt,origin,old,meta,folder_group,base in pending:
+            ctl.check()
+            if meta is None:
+                buf=next(buffers) if buffers is not None else None
+                meta=inspect_file(p,extract,buf)
+            meta['création']=datetime.fromtimestamp(getattr(s,'st_birthtime',s.st_ctime)).isoformat(timespec='seconds')
+            meta.pop('ensemble',None)
+            meta.pop('tri',None)
+            meta.pop('conflit_tri',None)
+            if folder_group: meta['ensemble']=folder_group
+            sample=meta.pop('_sample',None) or (old and old['sample'])
+            kind=types.get(meta.get('format',ext),types.get(ext,'Autres'))
+            date=meta.get('date',dt)
+            source=meta.get('source','Modification')
+            if basis!='Automatique': date,source=dt,origin
+            status='Lien physique' if s.st_nlink>1 else meta.get('warning','') or ('Vide' if not s.st_size else 'Indexé')
+            if folder_group: status='Dossier lié' if status=='Indexé' else 'Dossier lié • '+status
+            if (old and old['root']==base and old['kind']==kind and old['date']==date
+                    and old['source']==source and old['status']==status and not old['similar']
+                    and old['extra']==json.dumps(meta,ensure_ascii=False)):
+                continue
+            values.append((path,base,p.name,ext,kind,s.st_size,s.st_mtime_ns,sig,date,source,
+                           json.dumps(meta,ensure_ascii=False),status,sample,old and old['sha'],0,s.st_nlink,''))
+        c.executemany("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",values)
+        c.executemany("INSERT INTO found VALUES(?)",paths)
+        pending.clear()
+
     try:
         while todo:
             folder,root,group=todo.pop()
@@ -195,37 +260,30 @@ def scan(db,roots,opt,ctl):
                     if dt<start or (opt.get('strict') and dt==start) or (end and dt>end): continue
                     path=str(p)
                     sig=stamp(s)
-                    old=c.execute("SELECT * FROM files WHERE path=? AND stamp=?",(path,sig)).fetchone()
-                    if inventory is not None: meta={}
+                    if inventory is not None:
+                        inventory.append(dict(path=path,root=str(root),name=p.name,ext=ext,
+                            kind=types.get(ext,'Autres'),size=s.st_size,mtime=s.st_mtime_ns,
+                            stamp=sig,date=dt,extra=json.dumps({'ensemble':group}) if group else '{}',
+                            links=s.st_nlink,status='Indexé',sha=None))
                     else:
-                        meta=json.loads(old['extra']) if old and 'création' in json.loads(old['extra']) and json.loads(old['extra']).get('options')==opt.get('extract',{}) else inspect_file(p,opt.get('extract',{}))
-                    meta['création']=datetime.fromtimestamp(getattr(s,'st_birthtime',s.st_ctime)).isoformat(timespec='seconds')
-                    meta.pop('ensemble',None)
-                    meta.pop('tri',None)
-                    meta.pop('conflit_tri',None)
-                    if group: meta['ensemble']=group
-                    sample=meta.pop('_sample',None) or (old and old['sample'])
-                    kind=types.get(meta.get('format',ext),types.get(ext,'Autres'))
-                    date=meta.get('date',dt)
-                    source=meta.get('source','Modification')
-                    if basis!='Automatique': date,source=dt,origin
-                    status='Lien physique' if s.st_nlink>1 else meta.get('warning','') or ('Vide' if not s.st_size else 'Indexé')
-                    if group: status='Dossier lié' if status=='Indexé' else 'Dossier lié • '+status
-                    c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (path,str(root),p.name,ext,kind,s.st_size,s.st_mtime_ns,sig,date,source,json.dumps(meta,ensure_ascii=False),status,
-                        sample,old and old['sha'],0,s.st_nlink,''))
-                    c.execute("INSERT INTO found VALUES(?)",(path,))
+                        old=c.execute("SELECT * FROM files WHERE path=? AND stamp=?",(path,sig)).fetchone() if has_cache else None
+                        meta=json.loads(old['extra']) if old else None
+                        if meta is not None and ('création' not in meta or meta.get('options')!=extract):
+                            meta=None
+                        pending.append((path,p,ext,s,sig,dt,origin,old,meta,group,str(root)))
                     count+=1
                     if count%100==0: ctl.report('Inventaire',count)
                 except (OSError,ValueError,OverflowError) as e: errors.append(str(e))
+                if len(pending)>=128: flush()
+        if inventory is not None:
+            inventory.sort(key=lambda r:(r['kind'],r['ext'],r['path']))
+            return errors
+        flush()
         c.execute('PRAGMA user_version=1')
         c.execute('DELETE FROM files WHERE path NOT IN (SELECT path FROM found)')
         ctl.check()
         c.commit()
-        if inventory is not None:
-            inventory.extend(c.execute('SELECT * FROM files ORDER BY kind,ext,path'))
-            return errors
-        duplicates(c,ctl,opt.get('workers',2))
+        duplicates(c,ctl,workers,engine)
         if opt.get('hybrid'):
             from intelligence import classify_scan
             classify_scan(c,ctl,opt['hybrid'])

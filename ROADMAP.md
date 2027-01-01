@@ -1,5 +1,9 @@
 # SmartSorter • Plan de développement
 
+## Version 0.3.0
+
+Comparer sous Windows les deux versions sur 3 000 fichiers mixtes, trois répétitions, médiane des durées. Vérifier la parité des empreintes, les changements après mise en cache, la sélection paginée et les deux distributions. Les temps dépendent du stockage et du processeur. Les scans avec OCR et IA nécessitent des mesures distinctes.
+
 ## Version 0.2.4
 
 Nettoyage sélectif par type, extension et fichier. Tests synthétiques du choix par groupe, de l’annulation, des dépendances, de la restauration et de la suppression confirmée. L’inventaire de nettoyage reste en mémoire pendant la consultation.

@@ -1,0 +1,17 @@
+[package]
+name = "smartsorter-native"
+version = "0.3.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "sorter_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "=0.23.5", features = ["extension-module"] }
+rayon = "=1.10.0"
+sha2 = "=0.10.9"
+
+[profile.release]
+opt-level = 3

@@ -32,6 +32,8 @@ for package in ('PyQt5','PyQt5-Qt5','PyQt5-sip','Pillow'):
     d=md.distribution(package)
     for f in d.files:
         if 'license' in str(f).lower() or 'copying' in str(f).lower(): copy(d.locate_file(f),stage/'licenses'/package/f.name)
+copy(root/'sorter_native.pyd',stage/'sorter_native.pyd')
+shutil.copytree(root/'build'/'rust-licenses',stage/'licenses'/'rust')
 bundle(root,stage,'app.py ensembles.py treemap.py documents.py operations.py indexer.py intelligence.py *.md requirements.txt Launcher.cs build.py demo.py benchmark.py test*.py')
 (stage/'smartportable.flag').touch()
 compiler=Path(os.environ['WINDIR'])/'Microsoft.NET'/'Framework64'/'v4.0.30319'/'csc.exe'
@@ -39,6 +41,7 @@ def compile_exe(path,*args):
     subprocess.run([compiler,'/nologo','/target:winexe','/platform:x64','/r:System.IO.Compression.FileSystem.dll','/r:Microsoft.CSharp.dll','/out:'+str(path),*args,'Launcher.cs'],check=True)
 compile_exe(stage/'SmartSorter.exe')
 env=dict(os.environ,QT_QPA_PLATFORM='offscreen',PYTHONNOUSERSITE='1')
+subprocess.run([runtime/'python.exe','-B','-c','from sorter_native import Engine; assert Engine(2).prefixes([])==[]'],env=env,cwd=stage,check=True,timeout=30)
 subprocess.run([runtime/'python.exe','-B',stage/'app.py','--smoke'],env=env,cwd=stage,check=True,timeout=40)
 subprocess.run([stage/'SmartSorter.exe','--smoke'],env=env,check=True,timeout=40)
 archive=dist/'SmartSorter-Portable.zip'
